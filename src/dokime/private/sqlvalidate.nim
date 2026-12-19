@@ -7,6 +7,7 @@
 
 import std / [envvars, strutils]
 
+import plugins
 import cacheio, dynamicquery
 import ".." / sqlite3
 
@@ -119,8 +120,12 @@ proc inferNullable(db: sqlite3.DbConn; stmt: sqlite3.Stmt; col: int): bool =
 proc validateSql*(sql: string): SqlMeta =
   var dbPath = getEnv("DOKIME_DATABASE_PATH")
   if dbPath.len == 0:
+    # The compiler memoizes a plugin run by its input; naming the file read
+    # makes a changed cache entry or database rerun the validation.
+    dependsOn(cacheFilePath(sql))
     result = readCache(sql)
   else:
+    dependsOn(dbPath)
     var db: sqlite3.DbConn = nil
     let rc = sqlite3_open_v2(toCString(dbPath), db, SQLITE_OPEN_READWRITE, nil)
     if rc != SQLITE_OK:

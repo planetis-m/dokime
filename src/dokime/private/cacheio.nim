@@ -40,7 +40,7 @@ func isValidIdent*(name: string): bool =
 proc cacheFileName(sql: string): string =
   result = $hash(sql) & ".dkc"
 
-proc cacheFilePath(sql: string): string =
+proc cacheFilePath*(sql: string): string =
   result = cacheQueriesDir() / cacheFileName(sql)
 
 proc addU8(data: var string; value: uint8) =
