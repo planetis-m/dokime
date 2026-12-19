@@ -54,17 +54,9 @@ const OfflineOnly = [
 ]
 
 proc ensureValidateDb() =
-  if fileExists(ValidateDb):
-    return
-  let schema = [
-    "CREATE TABLE users (id INTEGER NOT NULL, name TEXT NOT NULL, age INTEGER NOT NULL) STRICT",
-    "CREATE TABLE profiles (id INTEGER NOT NULL, name TEXT NOT NULL, nickname TEXT, score REAL) STRICT",
-    "CREATE TABLE notes (id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT, tag TEXT) STRICT",
-    "CREATE TABLE items (id INTEGER NOT NULL, name TEXT NOT NULL, price REAL NOT NULL, tag TEXT, qty INTEGER) STRICT"
-  ]
-  for stmt in schema:
-    let rc = execShellCmd("sqlite3 " & ValidateDb & " '" & stmt & "'")
-    assert rc == 0, "could not create validation database: " & stmt
+  if not fileExists(ValidateDb):
+    let cmd = "nimony --nimcache:" & NimonyCache & " c -r tests/setupdb.nim"
+    assert execShellCmd(cmd) == 0, "could not create validation database"
 
 proc runPositive(name: string) =
   echo "  [positive] " & name
