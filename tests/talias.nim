@@ -32,6 +32,15 @@ proc main() {.raises.} =
     seen.add row.item
   assert seen.len == 2 and seen[0].unsafeGet == "Widget" and seen[1].isNone
 
+  # A `?` inside a quoted alias is not a parameter of an optional clause.
+  var older: seq[Opt[string]] = @[]
+  for row in rows(db, """
+      SELECT i.name AS "item?" FROM users u
+      LEFT JOIN items i ON i.id = u.id
+      WHERE 1 = 1 [AND u.age >= ?] ORDER BY u.id""", some(28'i64)):
+    older.add row.item
+  assert older.len == 1 and older[0].unsafeGet == "Widget"
+
   # A nullable column known to hold a value.
   let tag = query(db, "SELECT tag AS \"tag!\" FROM items WHERE tag IS NOT NULL")
   let t: string = tag.tag

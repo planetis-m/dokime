@@ -1,11 +1,14 @@
 ## Parser and variant helpers for dokime optional SQL clauses.
 ##
 
-func skipStringLiteral(sql: string; start: int): int =
+func skipQuoted(sql: string; start: int): int =
+  # Skips a string literal ('...') or a quoted identifier ("..." or `...`),
+  # where a doubled quote stands for itself; a `?`, `[` or `]` inside is text.
+  let quote = sql[start]
   result = start + 1
   while result < sql.len:
-    if sql[result] == '\'':
-      if result + 1 < sql.len and sql[result + 1] == '\'':
+    if sql[result] == quote:
+      if result + 1 < sql.len and sql[result + 1] == quote:
         inc result, 2
       else:
         inc result
@@ -50,8 +53,8 @@ proc addPart(parsed: var ParsedSql; text: string; isOptional: bool;
   var i = 0
   while i < text.len:
     case text[i]
-    of '\'':
-      i = text.skipStringLiteral(i)
+    of '\'', '"', '`':
+      i = text.skipQuoted(i)
     of '-':
       let after = text.skipComment(i)
       if after > i:
@@ -81,8 +84,8 @@ func findOptionalClose(sql: string; start: int): (int, string) =
   var pos = start + 1
   while pos < sql.len:
     case sql[pos]
-    of '\'':
-      pos = sql.skipStringLiteral(pos)
+    of '\'', '"', '`':
+      pos = sql.skipQuoted(pos)
     of '-':
       let after = sql.skipComment(pos)
       if after > pos:
@@ -106,8 +109,8 @@ proc parseDynamicSql*(sql: string): ParsedSql =
 
   while i < sql.len and result.error.len == 0:
     case sql[i]
-    of '\'':
-      i = sql.skipStringLiteral(i)
+    of '\'', '"', '`':
+      i = sql.skipQuoted(i)
     of '-':
       let after = sql.skipComment(i)
       if after > i:
