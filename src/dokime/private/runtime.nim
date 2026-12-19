@@ -17,7 +17,7 @@ type
     txActive: bool
 
   Transaction* = object
-    db: Database
+    db: nil Database
 
   Database* = ref DatabaseObj
 
@@ -36,9 +36,10 @@ proc `=wasMoved`(db: var DatabaseObj) =
   db.txActive = false
 
 proc `=destroy`(tx: Transaction) =
-  if tx.db != nil and tx.db.conn != nil:
-    discard sqlite3_exec(tx.db.conn, cstring("ROLLBACK"), nil, nil, nil)
-    tx.db.txActive = false
+  let db = tx.db
+  if db != nil and db.conn != nil:
+    discard sqlite3_exec(db.conn, cstring("ROLLBACK"), nil, nil, nil)
+    db.txActive = false
 
 proc `=wasMoved`(tx: var Transaction) =
   tx.db = nil
@@ -101,9 +102,10 @@ proc requireOpenDatabase(db: Database): sqlite3.DbConn {.raises.} =
   result = db.conn
 
 proc requireActiveTransaction(tx: Transaction): sqlite3.DbConn {.raises.} =
-  if tx.db == nil or tx.db.conn == nil:
+  let db = tx.db
+  if db == nil or db.conn == nil:
     raise BadOperation
-  result = tx.db.conn
+  result = db.conn
 
 proc validSavepointName(name: string): bool =
   if name.len == 0 or name.len > 63:
@@ -116,7 +118,8 @@ proc savepointSql(name: string; keyword: string): string {.raises.} =
   result = keyword & " " & name
 
 proc isActive*(tx: Transaction): bool =
-  result = tx.db != nil and tx.db.conn != nil
+  let db = tx.db
+  result = db != nil and db.conn != nil
 
 proc databaseHandle(db: sqlite3.DbConn): sqlite3.DbConn =
   result = db
@@ -152,15 +155,19 @@ proc begin*(db: Database): Transaction {.raises.} =
   result = Transaction(db: db)
 
 proc commit*(tx: var Transaction) {.raises.} =
-  let conn = requireActiveTransaction(tx)
-  execSql(conn, cstring("COMMIT"))
-  tx.db.txActive = false
+  let db = tx.db
+  if db == nil or db.conn == nil:
+    raise BadOperation
+  execSql(db.conn, cstring("COMMIT"))
+  db.txActive = false
   tx.db = nil
 
 proc rollback*(tx: var Transaction) {.raises.} =
-  let conn = requireActiveTransaction(tx)
-  execSql(conn, cstring("ROLLBACK"))
-  tx.db.txActive = false
+  let db = tx.db
+  if db == nil or db.conn == nil:
+    raise BadOperation
+  execSql(db.conn, cstring("ROLLBACK"))
+  db.txActive = false
   tx.db = nil
 
 proc savepoint*(tx: Transaction; name: string) {.raises.} =
