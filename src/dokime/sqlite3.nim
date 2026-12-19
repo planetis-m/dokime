@@ -8,7 +8,7 @@ when defined(windows):
 elif defined(macosx):
   const SqliteLib = "libsqlite3.dylib"
 else:
-  const SqliteLib = "libsqlite3.so"
+  const SqliteLib = "libsqlite3.so(|.0)"
 
 {.pragma: sql, cdecl, dynlib: SqliteLib.}
 
