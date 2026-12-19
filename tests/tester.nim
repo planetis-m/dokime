@@ -26,7 +26,8 @@ const Positive = [
   "tstressownership.nim",
   "tnormalize.nim",
   "tnotnull.nim",
-  "texprtypes.nim"
+  "texprtypes.nim",
+  "tblob.nim"
 ]
 
 const Negative = [

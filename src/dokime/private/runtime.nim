@@ -224,6 +224,13 @@ proc bindText(stmt: sqlite3.Stmt; idx: int; value: string) {.raises.} =
 proc bindFloat64(stmt: sqlite3.Stmt; idx: int; value: float64) {.raises.} =
   checkSqlite(sqlite3_bind_double(stmt, idx.cint, value))
 
+proc bindBlob(stmt: sqlite3.Stmt; idx: int; value: seq[byte]) {.raises.} =
+  # A zero-length BLOB still needs a non-nil pointer, or SQLite binds NULL.
+  var empty = 0'u8
+  let data = if value.len > 0: pointer(addr value[0]) else: pointer(addr empty)
+  checkSqlite(sqlite3_bind_blob(stmt, idx.cint, data, value.len.cint,
+      sqliteTransient()))
+
 proc bindNull*(stmt: sqlite3.Stmt; idx: int) {.raises.} =
   checkSqlite(sqlite3_bind_null(stmt, idx.cint))
 
@@ -235,6 +242,9 @@ proc bindParam*(stmt: sqlite3.Stmt; idx: int; value: string) {.raises.} =
 
 proc bindParam*(stmt: sqlite3.Stmt; idx: int; value: float64) {.raises.} =
   bindFloat64(stmt, idx, value)
+
+proc bindParam*(stmt: sqlite3.Stmt; idx: int; value: seq[byte]) {.raises.} =
+  bindBlob(stmt, idx, value)
 
 proc bindParam*[T](stmt: sqlite3.Stmt; idx: int; value: Opt[T]) {.raises, untyped.} =
   if value.isSome:
@@ -257,6 +267,10 @@ proc bindNextParam*(stmt: sqlite3.Stmt; idx: var int; value: float64) {.raises.}
   bindParam(stmt, idx, value)
   inc idx
 
+proc bindNextParam*(stmt: sqlite3.Stmt; idx: var int; value: seq[byte]) {.raises.} =
+  bindParam(stmt, idx, value)
+  inc idx
+
 proc bindNextParam*[T](stmt: sqlite3.Stmt; idx: var int; value: Opt[T]) {.raises, untyped.} =
   bindParam(stmt, idx, value)
   inc idx
@@ -265,14 +279,22 @@ proc columnInt64*(stmt: sqlite3.Stmt; col: int): int64 =
   result = sqlite3_column_int64(stmt, col.cint)
 
 proc columnString*(stmt: sqlite3.Stmt; col: int): string =
+  # The length comes from SQLite, so text with a zero byte is read whole.
   let cstr = sqlite3_column_text(stmt, col.cint)
   if cstr != nil:
-    result = fromCString(cstr)
+    result = fromCString(cstr, sqlite3_column_bytes(stmt, col.cint).int)
   else:
     result = ""
 
 proc columnFloat64*(stmt: sqlite3.Stmt; col: int): float64 =
   result = sqlite3_column_double(stmt, col.cint)
+
+proc columnBlob*(stmt: sqlite3.Stmt; col: int): seq[byte] =
+  let data = sqlite3_column_blob(stmt, col.cint)
+  let n = sqlite3_column_bytes(stmt, col.cint).int
+  result = newSeq[byte](n)
+  if n > 0 and data != nil:
+    copyMem(addr result[0], data, n)
 
 proc columnOptInt64*(stmt: sqlite3.Stmt; col: int): Opt[int64] =
   if sqlite3_column_type(stmt, col.cint) == SQLITE_NULL:
@@ -292,6 +314,12 @@ proc columnOptFloat64*(stmt: sqlite3.Stmt; col: int): Opt[float64] =
   else:
     result = some(columnFloat64(stmt, col))
 
+proc columnOptBlob*(stmt: sqlite3.Stmt; col: int): Opt[seq[byte]] =
+  if sqlite3_column_type(stmt, col.cint) == SQLITE_NULL:
+    result = none[seq[byte]]()
+  else:
+    result = some(columnBlob(stmt, col))
+
 proc initRows*[T: tuple](stmt: sqlite3.Stmt; rowShape: T): RowSet[T] =
   result = RowSet[T](stmt: stmt, rowShape: rowShape)
 
@@ -304,6 +332,9 @@ proc assignColumn(field: var string; stmt: sqlite3.Stmt; col: int) =
 proc assignColumn(field: var float64; stmt: sqlite3.Stmt; col: int) =
   field = columnFloat64(stmt, col)
 
+proc assignColumn(field: var seq[byte]; stmt: sqlite3.Stmt; col: int) =
+  field = columnBlob(stmt, col)
+
 proc assignColumn(field: var Opt[int64]; stmt: sqlite3.Stmt; col: int) =
   field = columnOptInt64(stmt, col)
 
@@ -312,6 +343,9 @@ proc assignColumn(field: var Opt[string]; stmt: sqlite3.Stmt; col: int) =
 
 proc assignColumn(field: var Opt[float64]; stmt: sqlite3.Stmt; col: int) =
   field = columnOptFloat64(stmt, col)
+
+proc assignColumn(field: var Opt[seq[byte]]; stmt: sqlite3.Stmt; col: int) =
+  field = columnOptBlob(stmt, col)
 
 proc decodeRow[T: tuple](rows: RowSet[T]): T =
   result = rows.rowShape

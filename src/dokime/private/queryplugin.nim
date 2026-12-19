@@ -35,16 +35,20 @@ proc addGeneratedUse(t: var NifBuilder; symbol: SymId) =
 # Column type emission
 # ---------------------------------------------------------------------------
 
-# int64 | string | float64
+# int64 | string | float64 | (at seq byte)
 proc addAtomType(t: var NifBuilder; col: ColumnMeta)
     {.ensuresNif: addedExpr(t).} =
   case col.kind
   of ckInteger:
     t.addIdent("int64")
-  of ckText, ckBlob, ckNull:
+  of ckText, ckNull:
     t.addIdent("string")
   of ckReal:
     t.addIdent("float64")
+  of ckBlob:
+    t.withTree(AtX, NoLineInfo):
+      t.addIdent("seq")
+      t.addIdent("byte")
 
 # (at Opt TYPE) | TYPE
 proc emitValueType(t: var NifBuilder; col: ColumnMeta)
@@ -65,25 +69,29 @@ proc emitRowType(t: var NifBuilder; columns: seq[ColumnMeta])
         t.addIdent(col.name)
         t.emitValueType(col)
 
-# columnOptInt64 | columnInt64 | columnOptString | columnString | columnOptFloat64 | columnFloat64
+# column[Opt]Int64 | column[Opt]String | column[Opt]Float64 | column[Opt]Blob
 proc emitColumnExtractor(t: var NifBuilder; col: ColumnMeta)
     {.ensuresNif: addedExpr(t).} =
   if col.nullable:
     case col.kind
     of ckInteger:
       t.bindSym("columnOptInt64")
-    of ckText, ckBlob, ckNull:
+    of ckText, ckNull:
       t.bindSym("columnOptString")
     of ckReal:
       t.bindSym("columnOptFloat64")
+    of ckBlob:
+      t.bindSym("columnOptBlob")
   else:
     case col.kind
     of ckInteger:
       t.bindSym("columnInt64")
-    of ckText, ckBlob, ckNull:
+    of ckText, ckNull:
       t.bindSym("columnString")
     of ckReal:
       t.bindSym("columnFloat64")
+    of ckBlob:
+      t.bindSym("columnBlob")
 
 # (call default TYPE) -- resolves to none for Opt[T], zero value for atoms.
 proc emitDefaultValue(t: var NifBuilder; col: ColumnMeta)

@@ -112,6 +112,9 @@ proc sqlite3_bind_double*(s: Stmt, idx: cint, value: float64): cint {.sql,
 
 proc sqlite3_bind_null*(s: Stmt, idx: cint): cint {.sql, importc: "sqlite3_bind_null".}
 
+proc sqlite3_bind_blob*(s: Stmt, idx: cint, data: pointer, n: cint,
+    destructor: nil pointer): cint {.sql, importc: "sqlite3_bind_blob".}
+
 # ---- Column metadata ----
 
 proc sqlite3_column_count*(s: Stmt): cint {.sql, importc: "sqlite3_column_count".}
@@ -142,6 +145,10 @@ proc sqlite3_column_int64*(s: Stmt, col: cint): int64 {.sql, importc: "sqlite3_c
 proc sqlite3_column_text*(s: Stmt, col: cint): nil cstring {.sql, importc: "sqlite3_column_text".}
 
 proc sqlite3_column_double*(s: Stmt, col: cint): float64 {.sql, importc: "sqlite3_column_double".}
+
+proc sqlite3_column_blob*(s: Stmt, col: cint): nil pointer {.sql, importc: "sqlite3_column_blob".}
+
+proc sqlite3_column_bytes*(s: Stmt, col: cint): cint {.sql, importc: "sqlite3_column_bytes".}
 
 # ---- Misc ----
 

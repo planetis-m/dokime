@@ -233,6 +233,11 @@ if profile.nickname.isSome:
 When dokime can trace a selected column back to a table column, it uses the
 schema nullability. Expressions and unknown origins are treated as nullable.
 
+## BLOB Columns
+
+`BLOB` columns decode to `seq[byte]`, and a `seq[byte]` parameter binds as a
+BLOB.
+
 ## API cheat sheet
 
 | Proc / template                           | Purpose                              |
@@ -260,8 +265,9 @@ schema nullability. Expressions and unknown origins are treated as nullable.
 nim c -r tests/tester.nim
 ```
 
-This creates the validation database automatically, compiles every test with
-Nimony, and verifies that negative tests fail with the expected compile errors.
+This creates the validation database automatically (through libsqlite3, no
+`sqlite3` tool needed), compiles every test with Nimony, and verifies that
+negative tests fail with the expected compile errors.
 
 ## Limitations
 
