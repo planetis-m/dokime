@@ -233,6 +233,27 @@ if profile.nickname.isSome:
 When dokime can trace a selected column back to a table column, it uses the
 schema nullability. Expressions and unknown origins are treated as nullable.
 
+## Column Annotations
+
+What the schema cannot tell, a quoted column alias states: `?` makes a column
+`Opt[T]`, `!` makes it plain, and `: TYPE` (`INTEGER`, `REAL`, `TEXT` or
+`BLOB`) gives an expression its type.
+
+```nim
+for hit in rows(db, """
+    SELECT p.id, bm25(posts_fts) AS "rank!: REAL", a.name AS "author?"
+    FROM posts_fts
+    JOIN posts p ON p.id = posts_fts.rowid
+    LEFT JOIN authors a ON a.id = p.author_id
+    WHERE posts_fts MATCH ?
+    ORDER BY bm25(posts_fts)""", "figs"):
+  echo hit.rank      # float64
+  echo hit.author    # Opt[string], though authors.name is NOT NULL
+```
+
+A NOT NULL column on the outer side of a `LEFT JOIN` needs `?`: dokime reads
+the table's nullability, not the join's.
+
 ## BLOB Columns
 
 `BLOB` columns decode to `seq[byte]`, and a `seq[byte]` parameter binds as a

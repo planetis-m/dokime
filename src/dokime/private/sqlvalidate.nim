@@ -58,8 +58,9 @@ func isKnownNotNull(colName: string): bool =
   else:
     result = false
 
-proc toColumnKind(typeName: string): ColumnKind =
-  case typeName
+func toColumnKind(typeName: string): ColumnKind =
+  # A declared type keeps the case it was written in.
+  case typeName.toUpperAscii
   of "INTEGER", "INT": result = ckInteger
   of "TEXT", "STRING": result = ckText
   of "REAL", "FLOAT", "DOUBLE": result = ckReal
@@ -97,6 +98,34 @@ func inferExprKind(colName: string): ColumnKind =
     result = ckText
   else:
     result = isLiteralKind(colName)
+
+type
+  Nullability = enum
+    nuInferred, nuNullable, nuNotNull
+
+  ColumnAlias = object
+    ## A result column name read as `name`, `name?`, `name!`, each optionally
+    ## followed by `: TYPE`, as in `AS "score: REAL"` or `AS "org_id?"`.
+    name: string
+    typeName: string          ## "" when the alias declares no type
+    nullability: Nullability
+
+func parseAlias(colName: string): ColumnAlias =
+  # Only a name part that is an identifier makes an annotation, so an
+  # unaliased expression such as `strftime('%H:%M', t)` keeps its name.
+  result = ColumnAlias(name: colName, typeName: "", nullability: nuInferred)
+  let colon = colName.find(':')
+  var name = if colon >= 0: colName.substr(0, colon - 1).strip else: colName
+  var nullability = nuInferred
+  if name.endsWith('?'):
+    nullability = nuNullable
+    name.setLen(name.len - 1)
+  elif name.endsWith('!'):
+    nullability = nuNotNull
+    name.setLen(name.len - 1)
+  if isValidIdent(name) and (colon >= 0 or nullability != nuInferred):
+    let typeName = if colon >= 0: colName.substr(colon + 1).strip else: ""
+    result = ColumnAlias(name: name, typeName: typeName, nullability: nullability)
 
 proc inferNullable(db: sqlite3.DbConn; stmt: sqlite3.Stmt; col: int): bool =
   let tableName = sqlite3_column_table_name(stmt, col.cint)
@@ -145,23 +174,37 @@ proc validateSql*(sql: string): SqlMeta =
         let params = sqlite3_bind_parameter_count(stmt).int
         let count = sqlite3_column_count(stmt)
         var columns: seq[ColumnMeta] = @[]
+        var error = ""
         for i in 0..<count.int:
           let colName = fromCString(sqlite3_column_name(stmt, i.cint))
+          let alias = parseAlias(colName)
           let displayName =
-            if isValidIdent(colName): colName else: "col_" & $i
-          let decltype = sqlite3_column_decltype(stmt, i.cint)
-          let typeStr = if decltype != nil: fromCString(decltype) else: ""
-          var kind = toColumnKind(typeStr)
-          if kind == ckNull:
-            kind = inferExprKind(colName)
-          columns.add ColumnMeta(
-            name: displayName,
-            kind: kind,
-            nullable: inferNullable(db, stmt, i))
+            if isValidIdent(alias.name): alias.name else: "col_" & $i
+          var kind = ckNull
+          if alias.typeName.len > 0:
+            kind = toColumnKind(alias.typeName)
+            if kind == ckNull and error.len == 0:
+              error = "unknown type in column alias \"" & colName &
+                "\" (use INTEGER, REAL, TEXT or BLOB)"
+          else:
+            let decltype = sqlite3_column_decltype(stmt, i.cint)
+            let typeStr = if decltype != nil: fromCString(decltype) else: ""
+            kind = toColumnKind(typeStr)
+            if kind == ckNull:
+              kind = inferExprKind(colName)
+          let nullable =
+            case alias.nullability
+            of nuNullable: true
+            of nuNotNull: false
+            of nuInferred: inferNullable(db, stmt, i)
+          columns.add ColumnMeta(name: displayName, kind: kind, nullable: nullable)
         discard sqlite3_finalize(stmt)
         discard sqlite3_close_v2(db)
-        writeCache(sql, columns, params)
-        result = SqlMeta(columns: columns, params: params)
+        if error.len > 0:
+          result = SqlMeta(error: error)
+        else:
+          writeCache(sql, columns, params)
+          result = SqlMeta(columns: columns, params: params)
 
 func sameColumns(a, b: seq[ColumnMeta]): bool =
   if a.len != b.len:

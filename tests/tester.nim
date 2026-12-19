@@ -28,6 +28,7 @@ const Positive = [
   "tnotnull.nim",
   "texprtypes.nim",
   "tblob.nim",
+  "talias.nim",
   "texecscript.nim"
 ]
 
@@ -48,7 +49,8 @@ const Negative = [
   "tbadmultipleparams.nim",
   "tbadtoomany.nim",
   "tbadoptionalvariant.nim",
-  "tbadoptionalcolumns.nim"
+  "tbadoptionalcolumns.nim",
+  "tbadaliastype.nim"
 ]
 
 const OfflineOnly = [
