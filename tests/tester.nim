@@ -27,7 +27,8 @@ const Positive = [
   "tnormalize.nim",
   "tnotnull.nim",
   "texprtypes.nim",
-  "tblob.nim"
+  "tblob.nim",
+  "texecscript.nim"
 ]
 
 const Negative = [

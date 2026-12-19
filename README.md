@@ -238,6 +238,17 @@ schema nullability. Expressions and unknown origins are treated as nullable.
 `BLOB` columns decode to `seq[byte]`, and a `seq[byte]` parameter binds as a
 BLOB.
 
+## Schema Scripts
+
+`execScript(db, sql)` runs a script of several statements, such as the schema
+that also builds the development database. It is not validated at compile
+time.
+
+## Errors
+
+Failures raise an `ErrorCode`. `errorMessage(db)` returns SQLite's text for
+the latest one, such as `UNIQUE constraint failed: users.email`.
+
 ## API cheat sheet
 
 | Proc / template                           | Purpose                              |
@@ -255,6 +266,8 @@ BLOB.
 | `rollback(tx, name)`                      | Roll back to a savepoint             |
 | `release(tx, name)`                       | Release a savepoint                  |
 | `connect(path)` → `Database`              | Open or create a SQLite database     |
+| `execScript(db, sql)`                     | Run an unvalidated schema script     |
+| `errorMessage(db)` → `string`             | SQLite's text for the latest failure |
 | `close(db)`                               | Close the connection                 |
 | `ExecResult.changes` → `int64`            | Rows changed by a command statement  |
 | `ExecResult.lastRowid` → `int64`          | Rowid from the command statement     |

@@ -148,6 +148,22 @@ proc close*(db: Database) {.raises.} =
   checkSqlite(sqlite3_close_v2(conn))
   db.conn = nil
 
+proc execScript*(db: Database; sql: string) {.raises.} =
+  ## Runs `sql`, one or more statements separated by semicolons, and discards
+  ## any rows. Nothing validates it at compile time: it is for a schema
+  ## script, the one that also builds the development database.
+  var text = sql
+  execSql(requireOpenDatabase(db), toCString(text))
+
+proc errorMessage*(db: Database): string =
+  ## SQLite's message for the connection's latest failure. Dokime raises only
+  ## an `ErrorCode`, so a handler that reports the failure reads the text here.
+  result = ""
+  if db.conn != nil:
+    let msg = sqlite3_errmsg(db.conn)
+    if msg != nil:
+      result = fromCString(msg)
+
 proc begin*(db: Database): Transaction {.raises.} =
   let conn = requireOpenDatabase(db)
   execSql(conn, cstring("BEGIN"))
