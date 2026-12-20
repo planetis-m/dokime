@@ -298,7 +298,7 @@ proc generate*(inp: NifCursor; mode: QueryMode): NifBuilder =
 proc transform(root: NifCursor): NifBuilder =
   let mode =
     case pluginName(root)
-    of "query", "queryOne": qmOne
+    of "query": qmOne
     of "queryOpt": qmOpt
     of "rows": qmRows
     of "exec": qmExec

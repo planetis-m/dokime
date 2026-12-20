@@ -160,8 +160,7 @@ if user.isSome:
   echo user.unsafeGet.name
 ```
 
-`queryOne()` is also available as an explicit spelling for the required-row
-path. Extra rows are not consumed yet; the current behavior is `fetch_one`
+Extra rows are not consumed yet; the current behavior is `fetch_one`
 semantics.
 
 ## Streaming Rows
@@ -276,7 +275,6 @@ the latest one, such as `UNIQUE constraint failed: users.email`.
 | Proc / template                           | Purpose                              |
 |-------------------------------------------|--------------------------------------|
 | `query(db, sql, params...)`               | Required row from row-returning SQL  |
-| `queryOne(db, sql, params...)`            | Explicit required-row spelling       |
 | `queryOpt(db, sql, params...)`            | Optional row as `Opt[row]`           |
 | `rows(db, sql, params...)`                | Streaming row iterator               |
 | `exec(db, sql, params...)`                | No-column SQL as `ExecResult`        |
@@ -302,7 +300,7 @@ negative tests fail with the expected compile errors.
 ## Limitations
 
 - SQLite only.
-- `query()` and `queryOne()` use single-row fetch (`fetch_one` semantics);
+- `query()` uses single-row fetch (`fetch_one` semantics);
   extra rows are not checked yet. Use `rows()` to stream many rows.
 - Offline builds read previously validated query cache entries; there is not a
   dedicated `dokime prepare` command yet.
