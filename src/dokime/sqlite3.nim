@@ -66,6 +66,7 @@ const
 # --- Open flags ---
 
 const
+  SQLITE_OPEN_READONLY*: cint  = 0x00000001
   SQLITE_OPEN_READWRITE*: cint = 0x00000002
   SQLITE_OPEN_CREATE*: cint    = 0x00000004
 

@@ -104,7 +104,7 @@ proc validateSql*(sql: string): Result[SqlMeta, string] =
   else:
     dependsOn(dbPath)
     var db: sqlite3.DbConn = nil
-    let rc = sqlite3_open_v2(toCString(dbPath), db, SQLITE_OPEN_READWRITE, nil)
+    let rc = sqlite3_open_v2(toCString(dbPath), db, SQLITE_OPEN_READONLY, nil)
     if rc != SQLITE_OK:
       let msg =
         if db != nil: fromCString(sqlite3_errmsg(db))
