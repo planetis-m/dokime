@@ -25,12 +25,6 @@ type
     params: seq[NifCursor]
     error: string
 
-proc addGeneratedDef(t: var NifBuilder; symbol: SymId) =
-  t.addSymDef(symbol, NoLineInfo)
-
-proc addGeneratedUse(t: var NifBuilder; symbol: SymId) =
-  t.addSymUse(symbol, NoLineInfo)
-
 # ---------------------------------------------------------------------------
 # Column type emission
 # ---------------------------------------------------------------------------
@@ -119,7 +113,7 @@ proc emitDecodedRow(t: var NifBuilder; columns: seq[ColumnMeta];
         t.addIdent(col.name)
         t.withTree(CallX, NoLineInfo):
           t.emitColumnExtractor(col)
-          t.addGeneratedUse(stmt)
+          t.addSymUse(stmt)
           t.addIntLit(i)
 
 # ---------------------------------------------------------------------------
@@ -131,7 +125,7 @@ proc emitParamLocals(t: var NifBuilder; input: QueryInput;
     params: seq[SymId]) =
   for i, paramCursor in input.params:
     t.withTree(LetS, NoLineInfo):
-      t.addGeneratedDef(params[i])
+      t.addSymDef(params[i])
       t.addEmptyNode3()
       t.addSubtree(paramCursor)
 
@@ -140,7 +134,7 @@ proc emitParamLocals(t: var NifBuilder; input: QueryInput;
 proc emitStaticPrepareAndBinds(t: var NifBuilder; input: QueryInput;
     stmt: SymId) =
   t.withTree(VarS, NoLineInfo):
-    t.addGeneratedDef(stmt)
+    t.addSymDef(stmt)
     t.addEmptyNode3()
     t.withTree(CallX, NoLineInfo):
       t.bindSym("prepareStmt")
@@ -151,7 +145,7 @@ proc emitStaticPrepareAndBinds(t: var NifBuilder; input: QueryInput;
   for i, paramCursor in input.params:
     t.withTree(CallX, NoLineInfo):
       t.bindSym("bindParam")
-      t.addGeneratedUse(stmt)
+      t.addSymUse(stmt)
       t.addIntLit(i + 1)
       t.addSubtree(paramCursor)
 
@@ -161,7 +155,7 @@ proc emitStaticPrepareAndBinds(t: var NifBuilder; input: QueryInput;
 proc emitVariantMask(t: var NifBuilder; input: QueryInput;
     params: seq[SymId]; variant: SymId) =
   t.withTree(VarS, NoLineInfo):
-    t.addGeneratedDef(variant)
+    t.addSymDef(variant)
     t.addEmptyNode3()
     t.addIntLit(0)
 
@@ -172,14 +166,14 @@ proc emitVariantMask(t: var NifBuilder; input: QueryInput;
         t.withTree(ElifU, NoLineInfo):
           t.withTree(CallX, NoLineInfo):
             t.bindSym("isSome")
-            t.addGeneratedUse(params[paramIndex])
+            t.addSymUse(params[paramIndex])
           t.withTree(StmtsS, NoLineInfo):
             # (asgn __dokime_variant (bitor int __dokime_variant BIT))
             t.withTree(AsgnS, NoLineInfo):
-              t.addGeneratedUse(variant)
+              t.addSymUse(variant)
               t.withTree(BitorX, NoLineInfo):
                 t.addIdent("int")
-                t.addGeneratedUse(variant)
+                t.addSymUse(variant)
                 t.addIntLit(1 shl part.clauseIndex)
 
 # (call bindNextParam __dokime_stmt __dokime_bind
@@ -189,14 +183,14 @@ proc emitBindForParam(t: var NifBuilder; paramIndex: int; clauseIndex: int;
     {.ensuresNif: addedStmt(t).} =
   t.withTree(CallX, NoLineInfo):
     t.bindSym("bindNextParam")
-    t.addGeneratedUse(stmt)
-    t.addGeneratedUse(bindIndex)
+    t.addSymUse(stmt)
+    t.addSymUse(bindIndex)
     if clauseIndex < 0:
-      t.addGeneratedUse(params[paramIndex])
+      t.addSymUse(params[paramIndex])
     else:
       t.withTree(CallX, NoLineInfo):
         t.bindSym("unsafeGet")
-        t.addGeneratedUse(params[paramIndex])
+        t.addSymUse(params[paramIndex])
 
 # (stmts
 #   (asgn __dokime_stmt (call prepareStmt DB SQL SQL_LEN))
@@ -206,7 +200,7 @@ proc emitVariantBody(t: var NifBuilder; input: QueryInput; mask: int;
     stmt: SymId; params: seq[SymId]) =
   let sql = input.parsedSql.renderVariant(mask)
   t.withTree(AsgnS, NoLineInfo):
-    t.addGeneratedUse(stmt)
+    t.addSymUse(stmt)
     t.withTree(CallX, NoLineInfo):
       t.bindSym("prepareStmt")
       t.addSubtree(input.dbExpr)
@@ -215,7 +209,7 @@ proc emitVariantBody(t: var NifBuilder; input: QueryInput; mask: int;
 
   let bindIndex = genSym()
   t.withTree(VarS, NoLineInfo):
-    t.addGeneratedDef(bindIndex)
+    t.addSymDef(bindIndex)
     t.addEmptyNode3()
     t.addIntLit(1)
 
@@ -241,7 +235,7 @@ proc emitDynamicPrepareAndBinds(t: var NifBuilder; input: QueryInput;
 
   # (var __dokime_stmt . . (call emptyStmt))
   t.withTree(VarS, NoLineInfo):
-    t.addGeneratedDef(stmt)
+    t.addSymDef(stmt)
     t.addEmptyNode3()
     t.withTree(CallX, NoLineInfo):
       t.bindSym("emptyStmt")
@@ -252,7 +246,7 @@ proc emitDynamicPrepareAndBinds(t: var NifBuilder; input: QueryInput;
         # (eq int __dokime_variant MASK)
         t.withTree(EqX, NoLineInfo):
           t.addIdent("int")
-          t.addGeneratedUse(variant)
+          t.addSymUse(variant)
           t.addIntLit(mask)
         t.withTree(StmtsS, NoLineInfo):
           t.emitVariantBody(input, mask, stmt, params)
@@ -282,7 +276,7 @@ proc emitSingleOrOptRow(t: var NifBuilder; columns: seq[ColumnMeta];
   let row = genSym()
   # (var __dokime_row . . DEFAULT_ROW)
   t.withTree(VarS, NoLineInfo):
-    t.addGeneratedDef(row)
+    t.addSymDef(row)
     t.addEmptyNode3()
     t.emitDefaultRow(columns)
 
@@ -292,7 +286,7 @@ proc emitSingleOrOptRow(t: var NifBuilder; columns: seq[ColumnMeta];
   if mode == qmOpt:
     # (var __dokime_result . . (call none (at Opt ROW_TYPE)))
     t.withTree(VarS, NoLineInfo):
-      t.addGeneratedDef(queryResult)
+      t.addSymDef(queryResult)
       t.addEmptyNode3()
       t.withTree(CallX, NoLineInfo):
         t.withTree(AtX, NoLineInfo):
@@ -302,51 +296,51 @@ proc emitSingleOrOptRow(t: var NifBuilder; columns: seq[ColumnMeta];
   let step = genSym()
   # (var __dokime_step . . (call stepStmtCode __dokime_stmt))
   t.withTree(VarS, NoLineInfo):
-    t.addGeneratedDef(step)
+    t.addSymDef(step)
     t.addEmptyNode3()
     t.withTree(CallX, NoLineInfo):
       t.bindSym("stepStmtCode")
-      t.addGeneratedUse(stmt)
+      t.addSymUse(stmt)
 
   t.withTree(IfS, NoLineInfo):
     t.withTree(ElifU, NoLineInfo):
       t.withTree(CallX, NoLineInfo):
         t.bindSym("stepReturnedRow")
-        t.addGeneratedUse(step)
+        t.addSymUse(step)
       t.withTree(StmtsS, NoLineInfo):
         t.withTree(AsgnS, NoLineInfo):
-          t.addGeneratedUse(row)
+          t.addSymUse(row)
           t.emitDecodedRow(columns, stmt)
         if mode == qmOpt:
           t.withTree(AsgnS, NoLineInfo):
-            t.addGeneratedUse(queryResult)
+            t.addSymUse(queryResult)
             t.withTree(CallX, NoLineInfo):
               t.bindSym("some")
-              t.addGeneratedUse(row)
+              t.addSymUse(row)
 
   let finalize = genSym()
   # (var __dokime_finalize . . (call finalizeStmtCode __dokime_stmt))
   t.withTree(VarS, NoLineInfo):
-    t.addGeneratedDef(finalize)
+    t.addSymDef(finalize)
     t.addEmptyNode3()
     t.withTree(CallX, NoLineInfo):
       t.bindSym("finalizeStmtCode")
-      t.addGeneratedUse(stmt)
+      t.addSymUse(stmt)
 
   t.withTree(CallX, NoLineInfo):
     t.bindSym("checkStepCode")
-    t.addGeneratedUse(step)
+    t.addSymUse(step)
   t.withTree(CallX, NoLineInfo):
     t.bindSym("checkFinalizeCode")
-    t.addGeneratedUse(finalize)
+    t.addSymUse(finalize)
 
   if mode == qmOne:
     t.withTree(CallX, NoLineInfo):
       t.bindSym("requireStepRow")
-      t.addGeneratedUse(step)
-    t.addGeneratedUse(row)
+      t.addSymUse(step)
+    t.addSymUse(row)
   else:
-    t.addGeneratedUse(queryResult)
+    t.addSymUse(queryResult)
 
 # Walks the `(db, "SQL", params...)` argument list and produces a QueryInput.
 # Sets `.error` on failure.
@@ -413,7 +407,7 @@ proc buildTree(query: QueryInput; columns: seq[ColumnMeta];
         # (call initRows __dokime_stmt DEFAULT_ROW)
         result.withTree(CallX, NoLineInfo):
           result.bindSym("initRows")
-          result.addGeneratedUse(stmt)
+          result.addSymUse(stmt)
           result.emitDefaultRow(columns)
       of qmOne, qmOpt:
         result.emitSingleOrOptRow(columns, mode, stmt)
@@ -421,7 +415,7 @@ proc buildTree(query: QueryInput; columns: seq[ColumnMeta];
         result.withTree(CallX, NoLineInfo):
           result.bindSym("execStmt")
           result.addSubtree(query.dbExpr)
-          result.addGeneratedUse(stmt)
+          result.addSymUse(stmt)
 
 proc generate*(inp: NifCursor; mode: QueryMode): NifBuilder =
   let query = parseQueryInput(inp, mode)
