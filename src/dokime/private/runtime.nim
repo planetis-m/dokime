@@ -6,7 +6,6 @@ import cacheio
 type
   RowSet*[T: tuple] = object
     stmt: sqlite3.Stmt
-    rowShape: T
 
   ExecResult* = object
     changes*: int64
@@ -205,17 +204,12 @@ proc prepareStmtBytes(db: sqlite3.DbConn; sql: cstring;
   checkSqlite(rc)
   result = stmt
 
-template prepareStmt*(target: untyped; sql: typed; sqlLen: int): untyped =
-  prepareStmtBytes(databaseHandle(target), cstring(sql), sqlLen)
+proc prepareSql(db: sqlite3.DbConn; sql: string): sqlite3.Stmt {.raises.} =
+  var text = sql
+  result = prepareStmtBytes(db, toCString(text), sql.len)
 
-proc finalizeStmtCode*(stmt: sqlite3.Stmt): cint =
-  result = sqlite3_finalize(stmt)
-
-proc stepStmtCode*(stmt: sqlite3.Stmt): cint =
-  result = sqlite3_step(stmt)
-
-proc stepReturnedRow*(rc: cint): bool =
-  result = rc == SQLITE_ROW
+template prepareStmt*(target: untyped; sql: string): untyped =
+  prepareSql(databaseHandle(target), sql)
 
 proc checkFinalizeCode*(rc: cint) {.raises.} =
   if rc != SQLITE_OK:
@@ -224,10 +218,6 @@ proc checkFinalizeCode*(rc: cint) {.raises.} =
 proc checkStepCode*(rc: cint) {.raises.} =
   if rc != SQLITE_ROW and rc != SQLITE_DONE:
     checkSqlite(rc)
-
-proc requireStepRow*(rc: cint) {.raises.} =
-  if rc != SQLITE_ROW:
-    raise BadOperation
 
 proc bindInt64(stmt: sqlite3.Stmt; idx: int; value: int64) {.raises.} =
   checkSqlite(sqlite3_bind_int64(stmt, idx.cint, value))
@@ -268,107 +258,61 @@ proc bindParam*[T](stmt: sqlite3.Stmt; idx: int; value: Opt[T]) {.raises, untype
   else:
     bindNull(stmt, idx)
 
-proc emptyStmt*(): sqlite3.Stmt =
-  result = nil
+proc initRows*[T: tuple](stmt: sqlite3.Stmt): RowSet[T] =
+  result = RowSet[T](stmt: stmt)
 
-proc bindNextParam*(stmt: sqlite3.Stmt; idx: var int; value: int64) {.raises.} =
-  bindParam(stmt, idx, value)
-  inc idx
+proc assignColumn(field: var int64; stmt: sqlite3.Stmt; col: int) =
+  field = sqlite3_column_int64(stmt, col.cint)
 
-proc bindNextParam*(stmt: sqlite3.Stmt; idx: var int; value: string) {.raises.} =
-  bindParam(stmt, idx, value)
-  inc idx
-
-proc bindNextParam*(stmt: sqlite3.Stmt; idx: var int; value: float64) {.raises.} =
-  bindParam(stmt, idx, value)
-  inc idx
-
-proc bindNextParam*(stmt: sqlite3.Stmt; idx: var int; value: seq[byte]) {.raises.} =
-  bindParam(stmt, idx, value)
-  inc idx
-
-proc bindNextParam*[T](stmt: sqlite3.Stmt; idx: var int; value: Opt[T]) {.raises, untyped.} =
-  bindParam(stmt, idx, value)
-  inc idx
-
-proc columnInt64*(stmt: sqlite3.Stmt; col: int): int64 =
-  result = sqlite3_column_int64(stmt, col.cint)
-
-proc columnString*(stmt: sqlite3.Stmt; col: int): string =
+proc assignColumn(field: var string; stmt: sqlite3.Stmt; col: int) =
   # The length comes from SQLite, so text with a zero byte is read whole.
   let cstr = sqlite3_column_text(stmt, col.cint)
   if cstr != nil:
-    result = fromCString(cstr, sqlite3_column_bytes(stmt, col.cint).int)
+    field = fromCString(cstr, sqlite3_column_bytes(stmt, col.cint).int)
   else:
-    result = ""
-
-proc columnFloat64*(stmt: sqlite3.Stmt; col: int): float64 =
-  result = sqlite3_column_double(stmt, col.cint)
-
-proc columnBlob*(stmt: sqlite3.Stmt; col: int): seq[byte] =
-  let data = sqlite3_column_blob(stmt, col.cint)
-  let n = sqlite3_column_bytes(stmt, col.cint).int
-  result = newSeq[byte](n)
-  if n > 0 and data != nil:
-    copyMem(addr result[0], data, n)
-
-proc columnOptInt64*(stmt: sqlite3.Stmt; col: int): Opt[int64] =
-  if sqlite3_column_type(stmt, col.cint) == SQLITE_NULL:
-    result = none[int64]()
-  else:
-    result = some(columnInt64(stmt, col))
-
-proc columnOptString*(stmt: sqlite3.Stmt; col: int): Opt[string] =
-  if sqlite3_column_type(stmt, col.cint) == SQLITE_NULL:
-    result = none[string]()
-  else:
-    result = some(columnString(stmt, col))
-
-proc columnOptFloat64*(stmt: sqlite3.Stmt; col: int): Opt[float64] =
-  if sqlite3_column_type(stmt, col.cint) == SQLITE_NULL:
-    result = none[float64]()
-  else:
-    result = some(columnFloat64(stmt, col))
-
-proc columnOptBlob*(stmt: sqlite3.Stmt; col: int): Opt[seq[byte]] =
-  if sqlite3_column_type(stmt, col.cint) == SQLITE_NULL:
-    result = none[seq[byte]]()
-  else:
-    result = some(columnBlob(stmt, col))
-
-proc initRows*[T: tuple](stmt: sqlite3.Stmt; rowShape: T): RowSet[T] =
-  result = RowSet[T](stmt: stmt, rowShape: rowShape)
-
-proc assignColumn(field: var int64; stmt: sqlite3.Stmt; col: int) =
-  field = columnInt64(stmt, col)
-
-proc assignColumn(field: var string; stmt: sqlite3.Stmt; col: int) =
-  field = columnString(stmt, col)
+    field = ""
 
 proc assignColumn(field: var float64; stmt: sqlite3.Stmt; col: int) =
-  field = columnFloat64(stmt, col)
+  field = sqlite3_column_double(stmt, col.cint)
 
 proc assignColumn(field: var seq[byte]; stmt: sqlite3.Stmt; col: int) =
-  field = columnBlob(stmt, col)
+  let data = sqlite3_column_blob(stmt, col.cint)
+  let n = sqlite3_column_bytes(stmt, col.cint).int
+  field = newSeq[byte](n)
+  if n > 0 and data != nil:
+    copyMem(addr field[0], data, n)
 
-proc assignColumn(field: var Opt[int64]; stmt: sqlite3.Stmt; col: int) =
-  field = columnOptInt64(stmt, col)
+proc assignColumn[T](field: var Opt[T]; stmt: sqlite3.Stmt; col: int) {.untyped.} =
+  if sqlite3_column_type(stmt, col.cint) == SQLITE_NULL:
+    field = none[T]()
+  else:
+    var value = default(T)
+    assignColumn(value, stmt, col)
+    field = some(value)
 
-proc assignColumn(field: var Opt[string]; stmt: sqlite3.Stmt; col: int) =
-  field = columnOptString(stmt, col)
-
-proc assignColumn(field: var Opt[float64]; stmt: sqlite3.Stmt; col: int) =
-  field = columnOptFloat64(stmt, col)
-
-proc assignColumn(field: var Opt[seq[byte]]; stmt: sqlite3.Stmt; col: int) =
-  field = columnOptBlob(stmt, col)
-
-proc decodeRow[T: tuple](rows: RowSet[T]): T =
-  result = rows.rowShape
+proc decodeRow[T: tuple](stmt: sqlite3.Stmt): T =
+  result = default(T)
   var col = 0
   for field in fields(result):
-    assignColumn(field, rows.stmt, col)
+    assignColumn(field, stmt, col)
     inc col
+
+proc stepFirst[T: tuple](stmt: sqlite3.Stmt): Opt[T] {.raises.} =
+  # Decodes the first row, if any, and finalizes the statement either way.
+  let stepRc = sqlite3_step(stmt)
+  result = if stepRc == SQLITE_ROW: some(decodeRow[T](stmt)) else: none[T]()
+  let finalizeRc = sqlite3_finalize(stmt)
+  checkStepCode(stepRc)
+  checkFinalizeCode(finalizeRc)
+
+proc stepOpt*[T: tuple](stmt: sqlite3.Stmt): Opt[T] {.raises.} =
+  result = stepFirst[T](stmt)
+
+proc stepOne*[T: tuple](stmt: sqlite3.Stmt): T {.raises.} =
+  let row = stepFirst[T](stmt)
+  if row.isNone:
+    raise BadOperation
+  result = row.unsafeGet
 
 iterator items*[T: tuple](rows: sink RowSet[T]): T {.sideEffect, raises.} =
   var
@@ -377,14 +321,14 @@ iterator items*[T: tuple](rows: sink RowSet[T]): T {.sideEffect, raises.} =
     exhausted = false
   try:
     while true:
-      stepRc = stepStmtCode(rows.stmt)
+      stepRc = sqlite3_step(rows.stmt)
       if stepRc == SQLITE_ROW:
-        yield decodeRow(rows)
+        yield decodeRow[T](rows.stmt)
       else:
         exhausted = true
         break
   finally:
-    finalizeRc = finalizeStmtCode(rows.stmt)
+    finalizeRc = sqlite3_finalize(rows.stmt)
   if exhausted:
     checkStepCode(stepRc)
     checkFinalizeCode(finalizeRc)
@@ -392,7 +336,7 @@ iterator items*[T: tuple](rows: sink RowSet[T]): T {.sideEffect, raises.} =
 proc execStmtForDb(db: sqlite3.DbConn; stmt: sqlite3.Stmt): ExecResult {.raises.} =
   result = ExecResult(changes: 0, lastRowid: 0)
   let readOnly = sqlite3_stmt_readonly(stmt) != 0
-  let stepRc = stepStmtCode(stmt)
+  let stepRc = sqlite3_step(stmt)
   var
     resultChanges: int64 = 0
     resultLastInsertRowid: int64 = 0
@@ -404,7 +348,7 @@ proc execStmtForDb(db: sqlite3.DbConn; stmt: sqlite3.Stmt): ExecResult {.raises.
       resultChanges = sqlite3_changes(db).int64
     resultLastInsertRowid = sqlite3_last_insert_rowid(db)
 
-  let finalizeRc = finalizeStmtCode(stmt)
+  let finalizeRc = sqlite3_finalize(stmt)
   checkStepCode(stepRc)
   checkFinalizeCode(finalizeRc)
 
