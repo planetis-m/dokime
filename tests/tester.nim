@@ -1,16 +1,18 @@
 ## Central test runner for dokime.
 ##
 ## Creates the validation database, compiles and runs each positive test with
-## nimony, and verifies that negative tests fail to compile.
+## nimony, and verifies that each negative test fails to compile with the text
+## its `## Expected: ` line states.
 ##
 ## Run from the project root:
 ##   nim c -r tests/tester.nim
 
-import std/[assertions, os]
+import std/[assertions, os, osproc, strutils]
 
 const ValidateDb = "tests/validate.db"
 const ValidateCache = ".dokime"
 const NimonyCache = "tests/.nimony-cache"
+const ExpectedPrefix = "## Expected: "
 
 const Positive = [
   "tffi.nim",
@@ -73,11 +75,21 @@ proc runPositiveOffline(name: string) =
     " --ff c -r tests/" & name
   assert execShellCmd(cmd) == 0, name & " should have compiled and run offline"
 
+proc expectedError(name: string): string =
+  result = ""
+  for line in lines("tests/" & name):
+    if line.startsWith(ExpectedPrefix):
+      result = line.substr(ExpectedPrefix.len)
+  assert result.len > 0, name & " has no " & ExpectedPrefix & "line"
+
 proc runNegative(name: string) =
   echo "  [negative] " & name
+  let expected = expectedError(name)
   let cmd = "DOKIME_DATABASE_PATH=" & ValidateDb & " nimony --nimcache:" & NimonyCache &
     " --ff c tests/" & name
-  assert execShellCmd(cmd) != 0, name & " should have failed to compile"
+  let (output, exitCode) = execCmdEx(cmd)
+  assert exitCode != 0, name & " should have failed to compile"
+  assert expected in output, name & " should have failed with: " & expected & "\n" & output
 
 proc removeGeneratedDirs() =
   if dirExists(ValidateCache):

@@ -1,5 +1,5 @@
 ## Negative test: exec used with SELECT query.
-## Expected: dokime compile error "exec requires command SQL with no result columns".
+## Expected: dokime: exec requires command SQL with no result columns
 
 import ".." / "src" / dokime
 

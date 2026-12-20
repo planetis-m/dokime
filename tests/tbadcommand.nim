@@ -1,5 +1,5 @@
 ## Negative test: query used with INSERT.
-## Expected: dokime compile error "query requires row-returning SQL; use exec for command SQL".
+## Expected: dokime: query requires row-returning SQL; use exec for command SQL
 
 import ".." / "src" / dokime
 

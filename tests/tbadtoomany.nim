@@ -1,5 +1,5 @@
 ## Negative test: too many optional blocks (>8).
-## Expected: dokime compile error "optional SQL blocks are limited to 8 per query".
+## Expected: dokime: optional SQL blocks are limited to 8 per query
 
 import ".." / "src" / dokime
 

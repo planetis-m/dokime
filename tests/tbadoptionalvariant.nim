@@ -1,5 +1,5 @@
 ## Negative test: optional block introduces a column error in one variant.
-## Expected: dokime compile error "no such column in optional SQL variant N".
+## Expected: dokime: no such column: nonexistent in optional SQL variant 1
 
 import ".." / "src" / dokime
 

@@ -1,5 +1,5 @@
 ## Negative test: query references a nonexistent table.
-## Expected: dokime compile error "no such table".
+## Expected: dokime: no such table: nonexistent
 
 import ".." / "src" / dokime
 

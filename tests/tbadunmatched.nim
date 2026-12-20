@@ -1,5 +1,5 @@
 ## Negative test: unmatched ] in SQL.
-## Expected: dokime compile error "unmatched ] in SQL string".
+## Expected: dokime: unmatched ] in SQL string
 
 import ".." / "src" / dokime
 

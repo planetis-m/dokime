@@ -1,5 +1,5 @@
 ## Negative test: parameter count mismatch (too many parameters).
-## Expected: dokime compile error "expected N SQL parameter(s), got M".
+## Expected: dokime: expected 1 SQL parameter(s), got 2
 
 import ".." / "src" / dokime
 

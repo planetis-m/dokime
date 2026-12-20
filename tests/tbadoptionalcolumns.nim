@@ -1,5 +1,5 @@
 ## Negative test: optional blocks return different columns per variant.
-## Expected: dokime compile error "optional SQL variants must return the same columns".
+## Expected: dokime: optional SQL variants must return the same columns
 
 import ".." / "src" / dokime
 

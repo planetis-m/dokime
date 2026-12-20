@@ -1,5 +1,5 @@
 ## Negative test: using an int64 column as float64.
-## Expected: type mismatch compile error.
+## Expected: type mismatch: got: int64 but wanted: float64
 
 import ".." / "src" / dokime
 

@@ -1,5 +1,5 @@
 ## Negative test: the SQL argument is a constant, not a string literal.
-## Expected: dokime compile error "the SQL must be a string literal".
+## Expected: dokime: the SQL must be a string literal
 
 import ".." / "src" / dokime
 

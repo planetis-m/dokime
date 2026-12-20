@@ -1,5 +1,5 @@
 ## Negative test: nested optional blocks in SQL.
-## Expected: dokime compile error "nested optional SQL blocks are not supported".
+## Expected: dokime: nested optional SQL blocks are not supported
 
 import ".." / "src" / dokime
 

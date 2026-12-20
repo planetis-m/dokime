@@ -1,5 +1,5 @@
 ## Negative test: unterminated optional block.
-## Expected: dokime compile error "unterminated optional SQL block".
+## Expected: dokime: unterminated optional SQL block
 
 import ".." / "src" / dokime
 

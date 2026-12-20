@@ -1,6 +1,6 @@
 ## An expression column with neither a declared type nor a typed alias fails
 ## to compile.
-## Expected: dokime compile error `column "n" has no declared type`.
+## Expected: dokime: column "n" has no declared type; give it a typed alias such as AS "n: INTEGER"
 
 import std/syncio
 import ".." / "src" / dokime

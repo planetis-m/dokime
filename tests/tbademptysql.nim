@@ -1,5 +1,5 @@
 ## Negative test: empty SQL string.
-## Expected: dokime compile error "expected query(db, \"SQL\", params...)".
+## Expected: dokime: expected query(db, "SQL", params...)
 
 import ".." / "src" / dokime
 

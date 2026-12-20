@@ -1,5 +1,5 @@
 ## Negative test: optional block with multiple parameters.
-## Expected: dokime compile error "optional SQL blocks must contain exactly one ? parameter".
+## Expected: must contain exactly one ? parameter outside string literals; found 2
 
 import ".." / "src" / dokime
 

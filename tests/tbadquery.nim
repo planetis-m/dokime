@@ -1,5 +1,5 @@
 ## Negative test: query references a nonexistent column.
-## Expected: dokime compile error "no such column".
+## Expected: dokime: no such column: nonexistent_column
 
 import ".." / "src" / dokime
 

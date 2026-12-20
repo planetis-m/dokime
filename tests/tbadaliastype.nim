@@ -1,4 +1,5 @@
 ## A column alias that names no SQLite type fails to compile.
+## Expected: dokime: unknown type in column alias "age: NUMBER" (use INTEGER, REAL, TEXT or BLOB)
 
 import std/syncio
 import ".." / "src" / dokime
