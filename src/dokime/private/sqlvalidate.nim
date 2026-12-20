@@ -5,7 +5,7 @@
 ## nullability) and mirrors the result to the offline cache so subsequent
 ## builds can validate without a database connection.
 
-import std / [envvars, opt, strutils]
+import std / [envvars, opt, result, strutils]
 
 import plugins
 import cacheio, dynamicquery
@@ -94,7 +94,7 @@ proc inferNullable(db: sqlite3.DbConn; stmt: sqlite3.Stmt; col: int): bool =
     else:
       result = notNull == 0 and primaryKey == 0
 
-proc validateSql*(sql: string): SqlMeta =
+proc validateSql*(sql: string): Result[SqlMeta, string] =
   var dbPath = getEnv("DOKIME_DATABASE_PATH")
   if dbPath.len == 0:
     # The compiler memoizes a plugin run by its input; naming the file read
@@ -109,7 +109,7 @@ proc validateSql*(sql: string): SqlMeta =
       let msg =
         if db != nil: fromCString(sqlite3_errmsg(db))
         else: "open failed"
-      result = SqlMeta(error: "cannot open database: " & msg)
+      result = err("cannot open database: " & msg)
     else:
       var stmt: sqlite3.Stmt = nil
       var s = sql
@@ -117,7 +117,7 @@ proc validateSql*(sql: string): SqlMeta =
       if prepRc != SQLITE_OK:
         let errMsg = fromCString(sqlite3_errmsg(db))
         discard sqlite3_close_v2(db)
-        result = SqlMeta(error: errMsg)
+        result = err(errMsg)
       else:
         let params = sqlite3_bind_parameter_count(stmt).int
         let count = sqlite3_column_count(stmt)
@@ -153,10 +153,10 @@ proc validateSql*(sql: string): SqlMeta =
         discard sqlite3_finalize(stmt)
         discard sqlite3_close_v2(db)
         if error.len > 0:
-          result = SqlMeta(error: error)
+          result = err(error)
         else:
           writeCache(sql, columns, params)
-          result = SqlMeta(columns: columns, params: params)
+          result = ok(SqlMeta(columns: columns, params: params))
 
 func sameColumns(a, b: seq[ColumnMeta]): bool =
   if a.len != b.len:
@@ -170,20 +170,21 @@ func sameColumns(a, b: seq[ColumnMeta]): bool =
       return false
   result = true
 
-proc validateDynamicSql*(parsed: ParsedSql): SqlMeta =
+proc validateDynamicSql*(parsed: ParsedSql): Result[SqlMeta, string] =
   var expectedColumns: seq[ColumnMeta] = @[]
 
   for mask in 0..<parsed.variantCount:
     let sql = parsed.renderVariant(mask)
-    let entry = validateSql(sql)
-    if entry.error.len > 0:
-      return SqlMeta(error: entry.error & " in optional SQL variant " & $mask & ": " & sql)
-    if entry.params != parsed.variantParamCount(mask):
-      return SqlMeta(error: "parameter count mismatch in optional SQL variant")
+    case validateSql(sql)
+    of Err(e):
+      return err(e & " in optional SQL variant " & $mask & ": " & sql)
+    of Ok(entry):
+      if entry.params != parsed.variantParamCount(mask):
+        return err("parameter count mismatch in optional SQL variant")
 
-    if mask == 0:
-      expectedColumns = entry.columns
-    elif not sameColumns(expectedColumns, entry.columns):
-      return SqlMeta(error: "optional SQL variants must return the same columns")
+      if mask == 0:
+        expectedColumns = entry.columns
+      elif not sameColumns(expectedColumns, entry.columns):
+        return err("optional SQL variants must return the same columns")
 
-  result = SqlMeta(columns: expectedColumns, params: parsed.params.len)
+  result = ok(SqlMeta(columns: expectedColumns, params: parsed.params.len))

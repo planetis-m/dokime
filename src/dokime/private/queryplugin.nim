@@ -5,7 +5,7 @@
 ## column metadata), and emits the corresponding NIF tree that prepares,
 ## binds, steps and decodes the statement at runtime.
 
-import std / opt
+import std / [opt, result]
 
 import plugins
 import cacheio, dynamicquery, runtime, sqlvalidate
@@ -23,7 +23,6 @@ type
     sql: string
     parsedSql: ParsedSql
     params: seq[NifCursor]
-    error: string
 
 # ---------------------------------------------------------------------------
 # Column type emission
@@ -193,9 +192,8 @@ proc emitDynamicPrepareAndBinds(t: var NifBuilder; input: QueryInput;
 # ---------------------------------------------------------------------------
 
 # Walks the `(db, "SQL", params...)` argument list and produces a QueryInput.
-# Sets `.error` on failure.
-proc parseQueryInput(inp: NifCursor; mode: QueryMode): QueryInput =
-  var dbExpr: NifCursor
+proc parseQueryInput(inp: NifCursor; mode: QueryMode): Result[QueryInput, string] =
+  var dbExpr = inp
   var sql = ""
   var params: seq[NifCursor] = @[]
   var argIndex = 0
@@ -215,25 +213,31 @@ proc parseQueryInput(inp: NifCursor; mode: QueryMode): QueryInput =
     inc argIndex
 
   if sql.len == 0:
-    result = QueryInput(error: "dokime: expected " & $mode & "(db, \"SQL\", params...)")
+    result = err("dokime: expected " & $mode & "(db, \"SQL\", params...)")
   else:
-    result = QueryInput(dbExpr: dbExpr, sql: sql, parsedSql: parseDynamicSql(sql), params: params)
-    if result.parsedSql.error.len > 0:
-      result.error = "dokime: " & result.parsedSql.error
+    case parseDynamicSql(sql)
+    of Ok(parsed):
+      result = ok(QueryInput(dbExpr: dbExpr, sql: sql, parsedSql: parsed, params: params))
+    of Err(e):
+      result = err("dokime: " & e)
 
 # Runs the compile-time SQL validation appropriate for static or dynamic queries
-# and returns the validated column/parameter metadata with `.error` set on failure.
-proc validateQuery(query: QueryInput): SqlMeta =
-  result =
+# and returns the validated column/parameter metadata.
+proc validateQuery(query: QueryInput): Result[SqlMeta, string] =
+  let checked =
     if query.parsedSql.hasDynamicParts:
       validateDynamicSql(query.parsedSql)
     else:
       validateSql(query.sql)
-  if result.error.len > 0:
-    result.error = "dokime: " & result.error
-  elif result.params != query.params.len:
-    result.error = "dokime: expected " & $result.params & " SQL parameter(s), got " &
-        $query.params.len
+  case checked
+  of Err(e):
+    result = err("dokime: " & e)
+  of Ok(meta):
+    if meta.params != query.params.len:
+      result = err("dokime: expected " & $meta.params & " SQL parameter(s), got " &
+          $query.params.len)
+    else:
+      result = ok(meta)
 
 # (block .
 #   (stmts
@@ -268,20 +272,21 @@ proc buildTree(query: QueryInput; columns: seq[ColumnMeta];
         result.addSymUse(stmt)
 
 proc generate*(inp: NifCursor; mode: QueryMode): NifBuilder =
-  let query = parseQueryInput(inp, mode)
-  if query.error.len > 0:
-    result = errorTree(query.error, inp.info)
-  else:
-    let meta = validateQuery(query)
-    if meta.error.len > 0:
-      result = errorTree(meta.error, inp.info)
-    elif mode == qmExec and meta.columns.len > 0:
-      result = errorTree("dokime: exec requires command SQL with no result columns", inp.info)
-    elif mode != qmExec and meta.columns.len == 0:
-      result = errorTree(
-          "dokime: " & $mode & " requires row-returning SQL; use exec for command SQL", inp.info)
-    else:
-      result = buildTree(query, meta.columns, mode, inp.info)
+  case parseQueryInput(inp, mode)
+  of Err(e):
+    result = errorTree(e, inp.info)
+  of Ok(query):
+    case validateQuery(query)
+    of Err(e):
+      result = errorTree(e, inp.info)
+    of Ok(meta):
+      if mode == qmExec and meta.columns.len > 0:
+        result = errorTree("dokime: exec requires command SQL with no result columns", inp.info)
+      elif mode != qmExec and meta.columns.len == 0:
+        result = errorTree(
+            "dokime: " & $mode & " requires row-returning SQL; use exec for command SQL", inp.info)
+      else:
+        result = buildTree(query, meta.columns, mode, inp.info)
 
 proc transform(root: NifCursor): NifBuilder =
   let mode =

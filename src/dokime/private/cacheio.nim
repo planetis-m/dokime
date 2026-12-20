@@ -1,6 +1,6 @@
 ## Offline cache I/O for dokime query plugins: one JSON file per SQL text.
 
-import std/[dirs, hashes, json, jsonfmt, os, strutils, syncio]
+import std/[dirs, hashes, json, jsonfmt, os, result, strutils, syncio]
 
 const DefaultCacheRoot* = ".dokime"
 
@@ -16,7 +16,6 @@ type
   SqlMeta* = object
     columns*: seq[ColumnMeta]
     params*: int
-    error*: string
 
   CacheEntry = object
     sql: string
@@ -48,21 +47,21 @@ proc writeCache*(sql: string; columns: seq[ColumnMeta]; params: int) =
   except:
     discard
 
-proc readCache*(sql: string): SqlMeta =
+proc readCache*(sql: string): Result[SqlMeta, string] =
   let path = cacheFilePath(sql)
   if not fileExists(path):
-    result = SqlMeta(
-      error: "offline cache entry not found for this SQL; build once with DOKIME_DATABASE_PATH set")
+    result = err(
+      "offline cache entry not found for this SQL; build once with DOKIME_DATABASE_PATH set")
   else:
     try:
       var tree = parseJson(readFile(path), path)
       if tree.hasError:
-        result = SqlMeta(error: "cannot read offline cache entry: " & tree.errorMsg)
+        result = err("cannot read offline cache entry: " & tree.errorMsg)
       else:
         let entry = fromJson(tree, CacheEntry)
         if entry.sql != sql:
-          result = SqlMeta(error: "cache SQL does not match query text")
+          result = err("cache SQL does not match query text")
         else:
-          result = SqlMeta(columns: entry.columns, params: entry.params)
+          result = ok(SqlMeta(columns: entry.columns, params: entry.params))
     except ErrorCode as e:
-      result = SqlMeta(error: "cannot read offline cache entry: " & $e)
+      result = err("cannot read offline cache entry: " & $e)

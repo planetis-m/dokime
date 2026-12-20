@@ -1,6 +1,8 @@
 ## Parser and variant helpers for dokime optional SQL clauses.
 ##
 
+import std/result
+
 func skipQuoted(sql: string; start: int): int =
   # Skips a string literal ('...') or a quoted identifier ("..." or `...`),
   # where a doubled quote stands for itself; a `?`, `[` or `]` inside is text.
@@ -29,7 +31,6 @@ type
     parts*: seq[SqlPart]
     params*: seq[int]
     clauseCount*: int
-    error*: string
 
 func hasDynamicParts*(sql: ParsedSql): bool =
   result = sql.clauseCount > 0
@@ -42,10 +43,12 @@ func skipComment(sql: string; start: int): int =
   else:
     result = start
 
+# Adds `text` as a part, unless it is empty, and returns how many `?`
+# parameters it holds.
 proc addPart(parsed: var ParsedSql; text: string; isOptional: bool;
-    clauseIndex: int) =
+    clauseIndex: int): int =
   if text.len == 0:
-    return
+    return 0
 
   let paramBase = parsed.params.len
   var paramCount = 0
@@ -69,18 +72,14 @@ proc addPart(parsed: var ParsedSql; text: string; isOptional: bool;
     else:
       inc i
 
-  if isOptional and paramCount != 1:
-    parsed.error = "optional SQL blocks must contain exactly one ? parameter" &
-      " outside string literals; found " & $paramCount
-    return
-
   parsed.parts.add SqlPart(
     text: text,
     isOptional: isOptional,
     clauseIndex: clauseIndex,
     paramIndex: paramIndex)
+  result = paramCount
 
-func findOptionalClose(sql: string; start: int): (int, string) =
+func findOptionalClose(sql: string; start: int): Result[int, string] =
   var pos = start + 1
   while pos < sql.len:
     case sql[pos]
@@ -93,21 +92,21 @@ func findOptionalClose(sql: string; start: int): (int, string) =
       else:
         inc pos
     of '[':
-      return (-1, "nested optional SQL blocks are not supported")
+      return err("nested optional SQL blocks are not supported")
     of ']':
-      return (pos, "")
+      return ok(pos)
     else:
       inc pos
 
-  return (-1, "unterminated optional SQL block")
+  result = err("unterminated optional SQL block")
 
-proc parseDynamicSql*(sql: string): ParsedSql =
-  result = default(ParsedSql)
+proc parseDynamicSql*(sql: string): Result[ParsedSql, string] =
+  var parsed = default(ParsedSql)
   var
     i = 0
     textStart = 0
 
-  while i < sql.len and result.error.len == 0:
+  while i < sql.len:
     case sql[i]
     of '\'', '"', '`':
       i = sql.skipQuoted(i)
@@ -118,29 +117,31 @@ proc parseDynamicSql*(sql: string): ParsedSql =
       else:
         inc i
     of '[':
-      result.addPart(substr(sql, textStart, i - 1), false, -1)
+      discard parsed.addPart(substr(sql, textStart, i - 1), false, -1)
 
-      let (close, err) = sql.findOptionalClose(i)
-      if err.len > 0:
-        result.error = err
-        return
-
-      let clauseIndex = result.clauseCount
-      result.addPart(substr(sql, i + 1, close - 1), true, clauseIndex)
-      inc result.clauseCount
-      i = close + 1
-      textStart = i
+      case sql.findOptionalClose(i)
+      of Err(e):
+        return err(e)
+      of Ok(close):
+        let clause = substr(sql, i + 1, close - 1)
+        let found = parsed.addPart(clause, true, parsed.clauseCount)
+        if clause.len > 0 and found != 1:
+          return err("optional SQL blocks must contain exactly one ? parameter" &
+            " outside string literals; found " & $found)
+        inc parsed.clauseCount
+        i = close + 1
+        textStart = i
     of ']':
-      result.error = "unmatched ] in SQL string"
-      return
+      return err("unmatched ] in SQL string")
     else:
       inc i
 
-  if result.error.len == 0:
-    result.addPart(substr(sql, textStart, sql.len - 1), false, -1)
+  discard parsed.addPart(substr(sql, textStart, sql.len - 1), false, -1)
 
-  if result.clauseCount > MaxOptionalParts:
-    result.error = "optional SQL blocks are limited to " & $MaxOptionalParts & " per query"
+  if parsed.clauseCount > MaxOptionalParts:
+    result = err("optional SQL blocks are limited to " & $MaxOptionalParts & " per query")
+  else:
+    result = ok(parsed)
 
 func variantCount*(sql: ParsedSql): int =
   result = 1 shl sql.clauseCount
