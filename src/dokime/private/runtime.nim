@@ -90,9 +90,6 @@ proc connect*(path: sink string): Database {.raises.} =
     checkSqlite(rc)
   result = Database(conn: db)
 
-proc close(db: sqlite3.DbConn) {.raises.} =
-  checkSqlite(sqlite3_close_v2(db))
-
 proc close*(db: Database) {.raises.} =
   let conn = requireOpenDatabase(db)
   checkSqlite(sqlite3_close_v2(conn))
@@ -133,22 +130,18 @@ template transaction*(db: Database; body: untyped) =
   finally:
     if not committed: rollbackQuietly(db)
 
-proc prepareStmtBytes(db: sqlite3.DbConn; sql: cstring;
-    sqlLen: int): sqlite3.Stmt {.raises.} =
-  var stmt: sqlite3.Stmt = nil
-  let rc = sqlite3_prepare_v2(db, sql, sqlLen.cint, stmt, nil)
-  checkSqlite(rc)
-  result = stmt
-
 proc prepareStmt*(db: Database; sql: string): sqlite3.Stmt {.raises.} =
   var text = sql
-  result = prepareStmtBytes(requireOpenDatabase(db), toCString(text), sql.len)
+  var stmt: sqlite3.Stmt = nil
+  checkSqlite(sqlite3_prepare_v2(requireOpenDatabase(db), toCString(text), sql.len.cint,
+      stmt, nil))
+  result = stmt
 
-proc checkFinalizeCode*(rc: cint) {.raises.} =
+proc checkFinalizeCode(rc: cint) {.raises.} =
   if rc != SQLITE_OK:
     checkSqlite(rc)
 
-proc checkStepCode*(rc: cint) {.raises.} =
+proc checkStepCode(rc: cint) {.raises.} =
   if rc != SQLITE_ROW and rc != SQLITE_DONE:
     checkSqlite(rc)
 
@@ -170,7 +163,7 @@ proc bindBlob(stmt: sqlite3.Stmt; idx: int; value: seq[byte]) {.raises.} =
   checkSqlite(sqlite3_bind_blob(stmt, idx.cint, data, value.len.cint,
       sqliteTransient()))
 
-proc bindNull*(stmt: sqlite3.Stmt; idx: int) {.raises.} =
+proc bindNull(stmt: sqlite3.Stmt; idx: int) {.raises.} =
   checkSqlite(sqlite3_bind_null(stmt, idx.cint))
 
 proc bindParam*(stmt: sqlite3.Stmt; idx: int; value: int64) {.raises.} =
@@ -230,7 +223,7 @@ proc decodeRow[T: tuple](stmt: sqlite3.Stmt): T =
     assignColumn(field, stmt, col)
     inc col
 
-proc stepFirst[T: tuple](stmt: sqlite3.Stmt): Opt[T] {.raises.} =
+proc stepOpt*[T: tuple](stmt: sqlite3.Stmt): Opt[T] {.raises.} =
   # Decodes the first row, if any, and finalizes the statement either way.
   let stepRc = sqlite3_step(stmt)
   result = if stepRc == SQLITE_ROW: some(decodeRow[T](stmt)) else: none[T]()
@@ -238,11 +231,8 @@ proc stepFirst[T: tuple](stmt: sqlite3.Stmt): Opt[T] {.raises.} =
   checkStepCode(stepRc)
   checkFinalizeCode(finalizeRc)
 
-proc stepOpt*[T: tuple](stmt: sqlite3.Stmt): Opt[T] {.raises.} =
-  result = stepFirst[T](stmt)
-
 proc stepOne*[T: tuple](stmt: sqlite3.Stmt): T {.raises.} =
-  let row = stepFirst[T](stmt)
+  let row = stepOpt[T](stmt)
   if row.isNone:
     raise EmptyError
   result = row.unsafeGet
@@ -266,8 +256,8 @@ iterator items*[T: tuple](rows: sink RowSet[T]): T {.sideEffect, raises.} =
     checkStepCode(stepRc)
     checkFinalizeCode(finalizeRc)
 
-proc execStmtForDb(db: sqlite3.DbConn; stmt: sqlite3.Stmt): ExecResult {.raises.} =
-  result = ExecResult(changes: 0, lastRowid: 0)
+proc execStmt*(db: Database; stmt: sqlite3.Stmt): ExecResult {.raises.} =
+  let conn = requireOpenDatabase(db)
   let readOnly = sqlite3_stmt_readonly(stmt) != 0
   let stepRc = sqlite3_step(stmt)
   var
@@ -278,8 +268,8 @@ proc execStmtForDb(db: sqlite3.DbConn; stmt: sqlite3.Stmt): ExecResult {.raises.
     if readOnly:
       resultChanges = 0
     else:
-      resultChanges = sqlite3_changes(db).int64
-    resultLastInsertRowid = sqlite3_last_insert_rowid(db)
+      resultChanges = sqlite3_changes(conn).int64
+    resultLastInsertRowid = sqlite3_last_insert_rowid(conn)
 
   let finalizeRc = sqlite3_finalize(stmt)
   checkStepCode(stepRc)
@@ -288,6 +278,3 @@ proc execStmtForDb(db: sqlite3.DbConn; stmt: sqlite3.Stmt): ExecResult {.raises.
   result = ExecResult(
     changes: resultChanges,
     lastRowid: resultLastInsertRowid)
-
-proc execStmt*(db: Database; stmt: sqlite3.Stmt): ExecResult {.raises.} =
-  result = execStmtForDb(requireOpenDatabase(db), stmt)
