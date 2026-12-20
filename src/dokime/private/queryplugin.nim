@@ -19,6 +19,7 @@ type
     qmExec = "exec"
 
   QueryInput = object
+    info: LineInfo            ## the call's, for every node not tied to an argument
     dbExpr: NifCursor
     sql: string
     parsedSql: ParsedSql
@@ -29,8 +30,7 @@ type
 # ---------------------------------------------------------------------------
 
 # int64 | string | float64 | (at seq byte)
-proc addAtomType(t: var NifBuilder; col: ColumnMeta; info: LineInfo)
-    {.ensuresNif: addedExpr(t).} =
+proc addAtomType(t: var NifBuilder; col: ColumnMeta) {.ensuresNif: addedExpr(t).} =
   case col.kind
   of ckInteger:
     t.addIdent("int64")
@@ -39,50 +39,46 @@ proc addAtomType(t: var NifBuilder; col: ColumnMeta; info: LineInfo)
   of ckReal:
     t.addIdent("float64")
   of ckBlob:
-    t.withTree(AtX, info):
+    t.withTree(AtX, NoLineInfo):
       t.addIdent("seq")
       t.addIdent("byte")
 
 # (at Opt TYPE) | TYPE
-proc emitValueType(t: var NifBuilder; col: ColumnMeta; info: LineInfo)
-    {.ensuresNif: addedAny(t).} =
+proc emitValueType(t: var NifBuilder; col: ColumnMeta) {.ensuresNif: addedAny(t).} =
   if col.nullable:
-    t.withTree(AtX, info):
+    t.withTree(AtX, NoLineInfo):
       t.bindSym("Opt")
-      t.addAtomType(col, info)
+      t.addAtomType(col)
   else:
-    t.addAtomType(col, info)
+    t.addAtomType(col)
 
 # (tuple (kv NAME TYPE)*)
-proc emitRowType(t: var NifBuilder; columns: seq[ColumnMeta]; info: LineInfo)
-    {.ensuresNif: addedStmt(t).} =
-  t.withTree(TupleT, info):
+proc emitRowType(t: var NifBuilder; columns: seq[ColumnMeta]) {.ensuresNif: addedStmt(t).} =
+  t.withTree(TupleT, NoLineInfo):
     for col in columns:
-      t.withTree(KvX, info):
+      t.withTree(KvX, NoLineInfo):
         t.addIdent(col.name)
-        t.emitValueType(col, info)
+        t.emitValueType(col)
 
 # ---------------------------------------------------------------------------
 # Parameter and variant emission
 # ---------------------------------------------------------------------------
 
 # (let __dokime_param_I . . PARAM)*
-proc emitParamLocals(t: var NifBuilder; input: QueryInput;
-    params: seq[SymId]; info: LineInfo) =
+proc emitParamLocals(t: var NifBuilder; input: QueryInput; params: seq[SymId]) =
   for i, paramCursor in input.params:
-    t.withTree(LetS, info):
+    t.withTree(LetS, input.info):
       t.addSymDef(params[i])
       t.addEmptyNode3()
       t.addSubtree(paramCursor)
 
 # (var __dokime_stmt . . (call prepareStmt DB SQL))
 # (call bindParam __dokime_stmt (i+1) PARAM)*
-proc emitStaticPrepareAndBinds(t: var NifBuilder; input: QueryInput;
-    stmt: SymId; info: LineInfo) =
-  t.withTree(VarS, info):
+proc emitStaticPrepareAndBinds(t: var NifBuilder; input: QueryInput; stmt: SymId) =
+  t.withTree(VarS, input.info):
     t.addSymDef(stmt)
     t.addEmptyNode3()
-    t.withTree(CallX, info):
+    t.withTree(CallX, input.info):
       t.bindSym("prepareStmt")
       t.addSubtree(input.dbExpr)
       t.addStrLit(input.sql)
@@ -98,8 +94,8 @@ proc emitStaticPrepareAndBinds(t: var NifBuilder; input: QueryInput;
 # (if (elif (call isSome __dokime_param_I)
 #          (stmts (asgn __dokime_variant (bitor int __dokime_variant BIT))))*
 proc emitVariantMask(t: var NifBuilder; input: QueryInput;
-    params: seq[SymId]; variant: SymId; info: LineInfo) =
-  t.withTree(VarS, info):
+    params: seq[SymId]; variant: SymId) =
+  t.withTree(VarS, input.info):
     t.addSymDef(variant)
     t.addEmptyNode3()
     t.addIntLit(0)
@@ -107,16 +103,16 @@ proc emitVariantMask(t: var NifBuilder; input: QueryInput;
   for part in input.parsedSql.parts:
     if part.isOptional:
       let paramIndex = part.paramIndex
-      t.withTree(IfS, info):
-        t.withTree(ElifU, info):
-          t.withTree(CallX, info):
+      t.withTree(IfS, input.info):
+        t.withTree(ElifU, input.info):
+          t.withTree(CallX, input.info):
             t.bindSym("isSome")
             t.addSymUse(params[paramIndex])
-          t.withTree(StmtsS, info):
+          t.withTree(StmtsS, input.info):
             # (asgn __dokime_variant (bitor int __dokime_variant BIT))
-            t.withTree(AsgnS, info):
+            t.withTree(AsgnS, input.info):
               t.addSymUse(variant)
-              t.withTree(BitorX, info):
+              t.withTree(BitorX, input.info):
                 t.addIdent("int")
                 t.addSymUse(variant)
                 t.addIntLit(1 shl part.clauseIndex)
@@ -148,30 +144,29 @@ proc emitBindNext(t: var NifBuilder; stmt, bindIndex, param: SymId;
 # (var __dokime_bind . . 1)
 # BIND_NEXT                                                  -- required parameter
 # (if (elif (call isSome __dokime_param_I) (stmts BIND_NEXT))) -- optional parameter
-proc emitDynamicPrepareAndBinds(t: var NifBuilder; input: QueryInput;
-    stmt: SymId; info: LineInfo) =
+proc emitDynamicPrepareAndBinds(t: var NifBuilder; input: QueryInput; stmt: SymId) =
   var params: seq[SymId] = @[]
   for _ in input.params:
     params.add genSym()
-  t.emitParamLocals(input, params, info)
+  t.emitParamLocals(input, params)
 
   let variant = genSym()
-  t.emitVariantMask(input, params, variant, info)
+  t.emitVariantMask(input, params, variant)
 
-  t.withTree(VarS, info):
+  t.withTree(VarS, input.info):
     t.addSymDef(stmt)
     t.addEmptyNode3()
-    t.withTree(CallX, info):
+    t.withTree(CallX, input.info):
       t.bindSym("prepareStmt")
       t.addSubtree(input.dbExpr)
-      t.withTree(AtX, info):
-        t.withTree(BracketX, info):
+      t.withTree(AtX, input.info):
+        t.withTree(BracketX, input.info):
           for mask in 0..<input.parsedSql.variantCount:
             t.addStrLit(input.parsedSql.renderVariant(mask))
         t.addSymUse(variant)
 
   let bindIndex = genSym()
-  t.withTree(VarS, info):
+  t.withTree(VarS, input.info):
     t.addSymDef(bindIndex)
     t.addEmptyNode3()
     t.addIntLit(1)
@@ -180,12 +175,12 @@ proc emitDynamicPrepareAndBinds(t: var NifBuilder; input: QueryInput;
     if clauseIndex < 0:
       t.emitBindNext(stmt, bindIndex, params[i], false, input.params[i].info)
     else:
-      t.withTree(IfS, info):
-        t.withTree(ElifU, info):
-          t.withTree(CallX, info):
+      t.withTree(IfS, input.info):
+        t.withTree(ElifU, input.info):
+          t.withTree(CallX, input.info):
             t.bindSym("isSome")
             t.addSymUse(params[i])
-          t.withTree(StmtsS, info):
+          t.withTree(StmtsS, input.info):
             t.emitBindNext(stmt, bindIndex, params[i], true, input.params[i].info)
 
 # ---------------------------------------------------------------------------
@@ -224,7 +219,8 @@ proc parseQueryInput(inp: NifCursor; mode: QueryMode): Result[QueryInput, string
   else:
     case parseDynamicSql(sql)
     of Ok(parsed):
-      result = ok(QueryInput(dbExpr: dbExpr, sql: sql, parsedSql: parsed, params: params))
+      result = ok(QueryInput(info: inp.info, dbExpr: dbExpr, sql: sql, parsedSql: parsed,
+          params: params))
     of Err(e):
       result = err("dokime: " & e)
 
@@ -253,29 +249,28 @@ proc validateQuery(query: QueryInput): Result[SqlMeta, string] =
 #     ...or (call (at stepOpt ROW_TYPE) __dokime_stmt)        -- qmOpt
 #     ...or (call (at initRows ROW_TYPE) __dokime_stmt)       -- qmRows
 #     ...or (call execStmt DB __dokime_stmt)                  -- qmExec
-proc buildTree(query: QueryInput; columns: seq[ColumnMeta];
-    mode: QueryMode; info: LineInfo): NifBuilder =
+proc buildTree(query: QueryInput; columns: seq[ColumnMeta]; mode: QueryMode): NifBuilder =
   let stmt = genSym()
   result = createTree()
-  result.withTree(BlockS, info):
+  result.withTree(BlockS, query.info):
     result.addEmptyNode()
-    result.withTree(StmtsS, info):
+    result.withTree(StmtsS, query.info):
       if query.parsedSql.hasDynamicParts:
-        result.emitDynamicPrepareAndBinds(query, stmt, info)
+        result.emitDynamicPrepareAndBinds(query, stmt)
       else:
-        result.emitStaticPrepareAndBinds(query, stmt, info)
-      result.withTree(CallX, info):
+        result.emitStaticPrepareAndBinds(query, stmt)
+      result.withTree(CallX, query.info):
         case mode
         of qmExec:
           result.bindSym("execStmt")
           result.addSubtree(query.dbExpr)
         of qmOne, qmOpt, qmRows:
-          result.withTree(AtX, info):
+          result.withTree(AtX, query.info):
             case mode
             of qmOne: result.bindSym("stepOne")
             of qmOpt: result.bindSym("stepOpt")
             else: result.bindSym("initRows")
-            result.emitRowType(columns, info)
+            result.emitRowType(columns)
         result.addSymUse(stmt)
 
 proc generate*(inp: NifCursor; mode: QueryMode): NifBuilder =
@@ -293,7 +288,7 @@ proc generate*(inp: NifCursor; mode: QueryMode): NifBuilder =
         result = errorTree(
             "dokime: " & $mode & " requires row-returning SQL; use exec for command SQL", inp.info)
       else:
-        result = buildTree(query, meta.columns, mode, inp.info)
+        result = buildTree(query, meta.columns, mode)
 
 proc transform(root: NifCursor): NifBuilder =
   let mode =
