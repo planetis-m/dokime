@@ -76,8 +76,8 @@ if maybeRow.isNone:
    nimony c -r myapp.nim
    ```
 
-Online builds write validated query metadata to `.dokime/queries/`. Commit that
-directory if you want CI or another machine to compile without a live
+Online builds write validated query metadata to `.dokime/queries/`, one JSON
+file per SQL text. Commit that directory if you want CI or another machine to compile without a live
 development database:
 
 ```bash

@@ -1,11 +1,8 @@
-## Offline cache I/O for dokime query plugins: binary encode/decode and file read/write.
+## Offline cache I/O for dokime query plugins: one JSON file per SQL text.
 
-import std/[dirs, hashes, os, strutils, syncio]
+import std/[dirs, hashes, json, jsonfmt, os, strutils, syncio]
 
-const
-  CacheMagic* = "DKC1"
-  CacheVersion* = 1'u32
-  DefaultCacheRoot* = ".dokime"
+const DefaultCacheRoot* = ".dokime"
 
 type
   ColumnKind* = enum
@@ -16,15 +13,15 @@ type
     kind*: ColumnKind
     nullable*: bool
 
-  DecodeState = object
-    data: string
-    pos: int
-    error: string
-
   SqlMeta* = object
     columns*: seq[ColumnMeta]
     params*: int
     error*: string
+
+  CacheEntry = object
+    sql: string
+    params: int
+    columns: seq[ColumnMeta]
 
 proc cacheQueriesDir(): string =
   result = DefaultCacheRoot / "queries"
@@ -38,113 +35,16 @@ func isValidIdent*(name: string): bool =
   result = true
 
 proc cacheFileName(sql: string): string =
-  result = $hash(sql) & ".dkc"
+  result = $hash(sql) & ".json"
 
 proc cacheFilePath*(sql: string): string =
   result = cacheQueriesDir() / cacheFileName(sql)
-
-proc addU8(data: var string; value: uint8) =
-  data.add char(int(value))
-
-proc addU32(data: var string; value: uint32) =
-  data.add char(int(value and 0xff'u32))
-  data.add char(int((value shr 8) and 0xff'u32))
-  data.add char(int((value shr 16) and 0xff'u32))
-  data.add char(int((value shr 24) and 0xff'u32))
-
-proc addString(data: var string; value: string) =
-  data.addU32 uint32(value.len)
-  data.add value
-
-proc needBytes(state: var DecodeState; count: int): bool =
-  if state.error.len > 0:
-    result = false
-  elif state.pos + count > state.data.len:
-    state.error = "cache file is truncated"
-    result = false
-  else:
-    result = true
-
-proc readU8(state: var DecodeState): uint8 =
-  result = 0'u8
-  if state.needBytes(1):
-    result = uint8(ord(state.data[state.pos]))
-    inc state.pos
-
-proc readU32(state: var DecodeState): uint32 =
-  result = 0'u32
-  if state.needBytes(4):
-    result =
-      uint32(ord(state.data[state.pos])) or
-      (uint32(ord(state.data[state.pos + 1])) shl 8) or
-      (uint32(ord(state.data[state.pos + 2])) shl 16) or
-      (uint32(ord(state.data[state.pos + 3])) shl 24)
-    inc state.pos, 4
-
-proc readString(state: var DecodeState): string =
-  result = ""
-  let n = int(state.readU32())
-  if state.needBytes(n):
-    result = substr(state.data, state.pos, state.pos + n - 1)
-    inc state.pos, n
-
-proc encodeCache*(sql: string; columns: seq[ColumnMeta]; params: int): string =
-  result = CacheMagic
-  result.addU32 CacheVersion
-  result.addString sql
-  result.addU32 uint32(params)
-  result.addU32 uint32(columns.len)
-  for col in columns:
-    result.addString col.name
-    result.addU8 uint8(ord(col.kind))
-    result.addU8 if col.nullable: 1'u8 else: 0'u8
-
-proc decodeCache*(data: string; expectedSql: string): SqlMeta =
-  var state = DecodeState(data: data, pos: 0, error: "")
-  if not state.needBytes(CacheMagic.len):
-    return SqlMeta(error: state.error)
-  for ch in CacheMagic:
-    if state.data[state.pos] != ch:
-      return SqlMeta(error: "cache file has invalid magic")
-    inc state.pos
-
-  let version = state.readU32()
-  if state.error.len > 0:
-    result = SqlMeta(error: state.error)
-  elif version != CacheVersion:
-    result = SqlMeta(error: "unsupported cache version " & $version &
-        " (expected " & $CacheVersion & ")")
-  else:
-    let cachedSql = state.readString()
-    if cachedSql != expectedSql:
-      result = SqlMeta(error: "cache SQL does not match query text")
-    else:
-      let params = int(state.readU32())
-      let columnCount = int(state.readU32())
-      var columns: seq[ColumnMeta] = @[]
-      for _ in 0..<columnCount:
-        let name = state.readString()
-        let kindValue = int(state.readU8())
-        let nullable = state.readU8() != 0'u8
-        if kindValue < ord(low(ColumnKind)) or kindValue > ord(high(ColumnKind)):
-          return SqlMeta(error: "cache has invalid column kind")
-        columns.add ColumnMeta(
-          name: name,
-          kind: cast[ColumnKind](kindValue),
-          nullable: nullable
-        )
-      if state.error.len > 0:
-        result = SqlMeta(error: state.error)
-      elif state.pos != state.data.len:
-        result = SqlMeta(error: "cache file has trailing bytes")
-      else:
-        result = SqlMeta(columns: columns, params: params)
 
 proc writeCache*(sql: string; columns: seq[ColumnMeta]; params: int) =
   try:
     let dir = cacheQueriesDir()
     dirs.createDir(dirs.path(dir))
-    writeFile(cacheFilePath(sql), encodeCache(sql, columns, params))
+    writeFile(cacheFilePath(sql), $(%CacheEntry(sql: sql, params: params, columns: columns)))
   except:
     discard
 
@@ -155,6 +55,14 @@ proc readCache*(sql: string): SqlMeta =
       error: "offline cache entry not found for this SQL; build once with DOKIME_DATABASE_PATH set")
   else:
     try:
-      result = decodeCache(readFile(path), sql)
-    except:
-      result = SqlMeta(error: "cannot read offline cache entry")
+      var tree = parseJson(readFile(path), path)
+      if tree.hasError:
+        result = SqlMeta(error: "cannot read offline cache entry: " & tree.errorMsg)
+      else:
+        let entry = fromJson(tree, CacheEntry)
+        if entry.sql != sql:
+          result = SqlMeta(error: "cache SQL does not match query text")
+        else:
+          result = SqlMeta(columns: entry.columns, params: entry.params)
+    except ErrorCode as e:
+      result = SqlMeta(error: "cannot read offline cache entry: " & $e)
