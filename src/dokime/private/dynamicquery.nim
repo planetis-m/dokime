@@ -43,41 +43,34 @@ func skipComment(sql: string; start: int): int =
   else:
     result = start
 
-# Adds `text` as a part, unless it is empty, and returns how many `?`
-# parameters it holds.
-proc addPart(parsed: var ParsedSql; text: string; isOptional: bool;
-    clauseIndex: int): int =
-  if text.len == 0:
-    return 0
-
-  let paramBase = parsed.params.len
-  var paramCount = 0
-  var paramIndex = 0
-  var i = 0
-  while i < text.len:
-    case text[i]
-    of '\'', '"', '`':
-      i = text.skipQuoted(i)
-    of '-':
-      let after = text.skipComment(i)
-      if after > i:
-        i = after
+# Adds `text` as a part, unless it is empty, and one `params` entry for
+# each `?` it holds.
+proc addPart(parsed: var ParsedSql; text: string; isOptional: bool; clauseIndex: int) =
+  if text.len > 0:
+    var paramIndex = 0
+    var i = 0
+    while i < text.len:
+      case text[i]
+      of '\'', '"', '`':
+        i = text.skipQuoted(i)
+      of '-':
+        let after = text.skipComment(i)
+        if after > i:
+          i = after
+        else:
+          inc i
+      of '?':
+        paramIndex = parsed.params.len
+        parsed.params.add(if isOptional: clauseIndex else: -1)
+        inc i
       else:
         inc i
-    of '?':
-      paramIndex = paramBase + paramCount
-      inc paramCount
-      parsed.params.add(if isOptional: clauseIndex else: -1)
-      inc i
-    else:
-      inc i
 
-  parsed.parts.add SqlPart(
-    text: text,
-    isOptional: isOptional,
-    clauseIndex: clauseIndex,
-    paramIndex: paramIndex)
-  result = paramCount
+    parsed.parts.add SqlPart(
+      text: text,
+      isOptional: isOptional,
+      clauseIndex: clauseIndex,
+      paramIndex: paramIndex)
 
 func findOptionalClose(sql: string; start: int): Result[int, string] =
   var pos = start + 1
@@ -117,14 +110,16 @@ proc parseDynamicSql*(sql: string): Result[ParsedSql, string] =
       else:
         inc i
     of '[':
-      discard parsed.addPart(substr(sql, textStart, i - 1), false, -1)
+      parsed.addPart(substr(sql, textStart, i - 1), false, -1)
 
       case sql.findOptionalClose(i)
       of Err(e):
         return err(e)
       of Ok(close):
         let clause = substr(sql, i + 1, close - 1)
-        let found = parsed.addPart(clause, true, parsed.clauseCount)
+        let before = parsed.params.len
+        parsed.addPart(clause, true, parsed.clauseCount)
+        let found = parsed.params.len - before
         if clause.len > 0 and found != 1:
           return err("optional SQL blocks must contain exactly one ? parameter" &
             " outside string literals; found " & $found)
@@ -136,7 +131,7 @@ proc parseDynamicSql*(sql: string): Result[ParsedSql, string] =
     else:
       inc i
 
-  discard parsed.addPart(substr(sql, textStart, sql.len - 1), false, -1)
+  parsed.addPart(substr(sql, textStart, sql.len - 1), false, -1)
 
   if parsed.clauseCount > MaxOptionalParts:
     result = err("optional SQL blocks are limited to " & $MaxOptionalParts & " per query")
