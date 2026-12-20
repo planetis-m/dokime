@@ -73,7 +73,7 @@ if maybeRow.isNone:
 4. **Compile and run:**
 
    ```bash
-   nimony c -r myapp.nim
+   nimony -d:useLibc c -r myapp.nim
    ```
 
 Online builds write validated query metadata to `.dokime/queries/`, one JSON
@@ -81,7 +81,7 @@ file per SQL text. Commit that directory if you want CI or another machine to co
 development database:
 
 ```bash
-DOKIME_DATABASE_PATH= nimony c -r myapp.nim
+DOKIME_DATABASE_PATH= nimony -d:useLibc c -r myapp.nim
 ```
 
 ## What gets caught at compile time

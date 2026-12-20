@@ -60,18 +60,18 @@ const OfflineOnly = [
 
 proc ensureValidateDb() =
   if not fileExists(ValidateDb):
-    let cmd = "nimony --nimcache:" & NimonyCache & " c -r tests/setupdb.nim"
+    let cmd = "nimony -d:useLibc --nimcache:" & NimonyCache & " c -r tests/setupdb.nim"
     assert execShellCmd(cmd) == 0, "could not create validation database"
 
 proc runPositive(name: string) =
   echo "  [positive] " & name
-  let cmd = "DOKIME_DATABASE_PATH=" & ValidateDb & " nimony --nimcache:" & NimonyCache &
+  let cmd = "DOKIME_DATABASE_PATH=" & ValidateDb & " nimony -d:useLibc --nimcache:" & NimonyCache &
     " --ff c -r tests/" & name
   assert execShellCmd(cmd) == 0, name & " should have compiled and run"
 
 proc runPositiveOffline(name: string) =
   echo "  [offline] " & name
-  let cmd = "DOKIME_DATABASE_PATH= nimony --nimcache:" & NimonyCache &
+  let cmd = "DOKIME_DATABASE_PATH= nimony -d:useLibc --nimcache:" & NimonyCache &
     " --ff c -r tests/" & name
   assert execShellCmd(cmd) == 0, name & " should have compiled and run offline"
 
@@ -85,7 +85,7 @@ proc expectedError(name: string): string =
 proc runNegative(name: string) =
   echo "  [negative] " & name
   let expected = expectedError(name)
-  let cmd = "DOKIME_DATABASE_PATH=" & ValidateDb & " nimony --nimcache:" & NimonyCache &
+  let cmd = "DOKIME_DATABASE_PATH=" & ValidateDb & " nimony -d:useLibc --nimcache:" & NimonyCache &
     " --ff c tests/" & name
   let (output, exitCode) = execCmdEx(cmd)
   assert exitCode != 0, name & " should have failed to compile"

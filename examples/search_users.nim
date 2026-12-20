@@ -7,7 +7,7 @@
 ##
 ## Run:
 ##   sqlite3 examples/dev.db < examples/schema.sql
-##   DOKIME_DATABASE_PATH=examples/dev.db nimony --ff c -r examples/search_users.nim
+##   DOKIME_DATABASE_PATH=examples/dev.db nimony -d:useLibc --ff c -r examples/search_users.nim
 
 import std/[opt, syncio]
 import dokime
