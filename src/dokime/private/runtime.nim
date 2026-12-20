@@ -139,7 +139,7 @@ proc connect*(path: sink string): Database {.raises.} =
     checkSqlite(rc)
   result = Database(conn: db, txActive: false)
 
-proc close*(db: sqlite3.DbConn) {.raises.} =
+proc close(db: sqlite3.DbConn) {.raises.} =
   checkSqlite(sqlite3_close_v2(db))
 
 proc close*(db: Database) {.raises.} =
