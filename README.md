@@ -150,7 +150,7 @@ A savepoint is a statement like any other:
 ## Row Cardinality
 
 Row-returning `query()` requires at least one row. If SQLite returns no row,
-it raises `BadOperation` instead of decoding undefined column values.
+it raises `EmptyError` instead of decoding undefined column values.
 
 Use `queryOpt()` when no row is an expected result:
 
@@ -267,8 +267,9 @@ time.
 
 ## Errors
 
-Failures raise an `ErrorCode`. `errorMessage(db)` returns SQLite's text for
-the latest one, such as `UNIQUE constraint failed: users.email`.
+Failures raise an `ErrorCode`. For an SQLite failure, `errorMessage(db)`
+returns SQLite's text, such as `UNIQUE constraint failed: users.email`. A
+`query()` that finds no row raises `EmptyError`.
 
 ## API cheat sheet
 

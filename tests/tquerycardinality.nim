@@ -8,9 +8,9 @@ proc checkMissingRaises(db: Database) {.raises.} =
   try:
     discard query(db, "SELECT id, name FROM users WHERE id = ?", 2'i64)
   except ErrorCode as e:
-    assert e == BadOperation, "expected BadOperation, got " & $e
+    assert e == EmptyError, "expected EmptyError, got " & $e
     raised = true
-  assert raised, "missing query should raise BadOperation"
+  assert raised, "missing query should raise EmptyError"
 
 proc main() {.raises.} =
   let db = connect("tests/tquerycardinality.db")

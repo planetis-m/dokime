@@ -106,8 +106,9 @@ proc execScript*(db: Database; sql: string) {.raises.} =
   execSql(requireOpenDatabase(db), toCString(text))
 
 proc errorMessage*(db: Database): string =
-  ## SQLite's message for the connection's latest failure. Dokime raises only
-  ## an `ErrorCode`, so a handler that reports the failure reads the text here.
+  ## SQLite's text for an SQLite failure, the connection's latest. Dokime raises
+  ## only an `ErrorCode`, so a handler that reports the failure reads the text
+  ## here. A `query` that finds no row raises `EmptyError`, which has no text.
   result = ""
   if db.conn != nil:
     let msg = sqlite3_errmsg(db.conn)
@@ -243,7 +244,7 @@ proc stepOpt*[T: tuple](stmt: sqlite3.Stmt): Opt[T] {.raises.} =
 proc stepOne*[T: tuple](stmt: sqlite3.Stmt): T {.raises.} =
   let row = stepFirst[T](stmt)
   if row.isNone:
-    raise BadOperation
+    raise EmptyError
   result = row.unsafeGet
 
 iterator items*[T: tuple](rows: sink RowSet[T]): T {.sideEffect, raises.} =
