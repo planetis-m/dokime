@@ -49,7 +49,8 @@ const Negative = [
   "tbadoptionalvariant.nim",
   "tbadoptionalcolumns.nim",
   "tbadaliastype.nim",
-  "tbadexprtype.nim"
+  "tbadexprtype.nim",
+  "tbadsqlconst.nim"
 ]
 
 const OfflineOnly = [

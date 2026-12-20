@@ -196,6 +196,7 @@ proc emitDynamicPrepareAndBinds(t: var NifBuilder; input: QueryInput;
 proc parseQueryInput(inp: NifCursor; mode: QueryMode): Result[QueryInput, string] =
   var dbExpr = inp
   var sql = ""
+  var literal = true
   var params: seq[NifCursor] = @[]
   var argIndex = 0
   var child = inp
@@ -203,17 +204,22 @@ proc parseQueryInput(inp: NifCursor; mode: QueryMode): Result[QueryInput, string
     case argIndex
     of 0: dbExpr = child
     of 1:
-      if child.kind == StrLit:
-        sql = child.stringValue
+      # A string literal, or one with a suffix: (suf "SQL" R).
+      var text = child
+      if child.exprKind == SufX:
+        text = firstChild(child)
+      if text.kind == StrLit:
+        sql = text.stringValue
       else:
-        var inner = firstChild(child)
-        sql = inner.stringValue
+        literal = false
     else:
       params.add(child)
     skip child
     inc argIndex
 
-  if sql.len == 0:
+  if not literal:
+    result = err("dokime: the SQL must be a string literal")
+  elif sql.len == 0:
     result = err("dokime: expected " & $mode & "(db, \"SQL\", params...)")
   else:
     case parseDynamicSql(sql)
