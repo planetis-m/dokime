@@ -24,8 +24,8 @@ proc main() {.raises.} =
   assert two.extra.isSome and two.extra.unsafeGet == @[7'u8]
 
   # An empty BLOB is a BLOB, not NULL.
-  let kind = query(db, "SELECT typeof(data) FROM blobs WHERE id = ?", 2'i64)
-  assert kind[0] == "blob"
+  let kind = query(db, "SELECT typeof(data) AS \"kind!: TEXT\" FROM blobs WHERE id = ?", 2'i64)
+  assert kind.kind == "blob"
 
   var total = 0
   for row in rows(db, "SELECT data FROM blobs ORDER BY id"):

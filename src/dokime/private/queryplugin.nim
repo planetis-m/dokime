@@ -35,7 +35,7 @@ proc addAtomType(t: var NifBuilder; col: ColumnMeta)
   case col.kind
   of ckInteger:
     t.addIdent("int64")
-  of ckText, ckNull:
+  of ckText:
     t.addIdent("string")
   of ckReal:
     t.addIdent("float64")

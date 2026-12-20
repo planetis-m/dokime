@@ -15,7 +15,7 @@ proc main() {.raises.} =
   discard exec(db, "INSERT INTO items VALUES (?, ?, ?, ?, ?)", 1'i64, "Widget", 9.5'f64,
     "gadget", 10'i64)
 
-  # An aggregate the name heuristics cannot type gets its type from the alias.
+  # An aggregate gets its type from the alias.
   let total = query(db, "SELECT SUM(qty) AS \"total!: INTEGER\" FROM items")
   let n: int64 = total.total
   assert n == 10
@@ -46,9 +46,9 @@ proc main() {.raises.} =
   let t: string = tag.tag
   assert t == "gadget"
 
-  # An unaliased expression with a colon is not an annotation.
-  let clock = query(db, "SELECT strftime('%H:%M', '2026-01-01 10:30')")
-  assert clock[0].unsafeGet == "10:30"
+  # An unaliased literal with a colon is not an annotation.
+  let clock = query(db, "SELECT '10:30'")
+  assert clock[0] == "10:30"
   close(db)
   echo "All alias tests passed."
 

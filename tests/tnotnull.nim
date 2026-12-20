@@ -1,4 +1,4 @@
-## NOT NULL inference: unaliased count(*) + tuple[0] access.
+## A `!` alias makes count(*) plain; tuple[0] access.
 
 import std/[assertions, syncio]
 import ".." / "src" / dokime
@@ -10,7 +10,7 @@ proc main() {.raises.} =
   discard exec(db, "INSERT INTO users VALUES (?, ?, ?)", 1'i64, "Alice", 30'i64)
   discard exec(db, "INSERT INTO users VALUES (?, ?, ?)", 2'i64, "Bob", 25'i64)
 
-  let row = query(db, "SELECT count(*) FROM users")
+  let row = query(db, "SELECT count(*) AS \"n!: INTEGER\" FROM users")
   assert row[0] == 2
 
   close(db)

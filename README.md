@@ -92,6 +92,7 @@ DOKIME_DATABASE_PATH= nimony c -r myapp.nim
 | `SELECT wrong_column FROM users`       | Compile error: `no such column`  |
 | `SELECT id FROM users`                 | Compile error (SQLite parser)    |
 | Using `row.id` as a `string`           | Compile error: `type mismatch`   |
+| `SELECT COUNT(*) AS n FROM users`      | Compile error: `no declared type`|
 
 ## Commands
 
@@ -231,13 +232,16 @@ if profile.nickname.isSome:
 ```
 
 When dokime can trace a selected column back to a table column, it uses the
-schema nullability. Expressions and unknown origins are treated as nullable.
+schema nullability. Expressions are nullable unless their alias says `!`;
+literals are not.
 
 ## Column Annotations
 
 What the schema cannot tell, a quoted column alias states: `?` makes a column
 `Opt[T]`, `!` makes it plain, and `: TYPE` (`INTEGER`, `REAL`, `TEXT` or
-`BLOB`) gives an expression its type.
+`BLOB`) gives an expression its type. An expression needs that type: a column
+with no declared type, such as `COUNT(*) AS n`, fails to compile. Only a
+literal, such as `SELECT 1` or `'x'`, needs no alias.
 
 ```nim
 for hit in rows(db, """

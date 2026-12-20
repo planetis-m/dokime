@@ -5,19 +5,19 @@
 ## nullability) and mirrors the result to the offline cache so subsequent
 ## builds can validate without a database connection.
 
-import std / [envvars, strutils]
+import std / [envvars, opt, strutils]
 
 import plugins
 import cacheio, dynamicquery
 import ".." / sqlite3
 
-func isLiteralKind(s: string): ColumnKind =
-  result = ckNull
+func isLiteralKind(s: string): Opt[ColumnKind] =
+  result = none[ColumnKind]()
   let t = s.strip
   if t.len == 0:
     discard
   elif t.startsWith("'") and t.endsWith("'"):
-    result = ckText
+    result = some(ckText)
   else:
     var i = 0
     if t[i] == '-':
@@ -31,73 +31,22 @@ func isLiteralKind(s: string): ColumnKind =
         inc i
       of '.':
         if dotSeen:
-          return ckNull
+          return none[ColumnKind]()
         dotSeen = true
         inc i
       else:
-        return ckNull
-    result = if hasDigit: ckInteger else: ckNull
+        return none[ColumnKind]()
+    if hasDigit:
+      result = some(ckInteger)
 
-func isKnownNotNull(colName: string): bool =
-  let n = colName.toLowerAscii
-  if n.startsWith("count(") or n.startsWith("exists(") or
-     n.startsWith("typeof(") or n.startsWith("quote(") or
-     n.startsWith("zeroblob(") or n.startsWith("randomblob(") or
-     n.startsWith("random(") or n.startsWith("row_number(") or
-     n.startsWith("rank(") or n.startsWith("dense_rank(") or
-     n.startsWith("ntile(") or n.startsWith("percent_rank(") or
-     n.startsWith("cume_dist(") or
-     n.startsWith("sqlite_version(") or n.startsWith("sqlite_source_id(") or
-     n.startsWith("last_insert_rowid(") or n.startsWith("changes(") or
-     n.startsWith("total_changes(") or n.startsWith("char("):
-    result = true
-  elif n == "current_date" or n == "current_time" or n == "current_timestamp":
-    result = true
-  elif isLiteralKind(colName) != ckNull:
-    result = true
-  else:
-    result = false
-
-func toColumnKind(typeName: string): ColumnKind =
+func toColumnKind(typeName: string): Opt[ColumnKind] =
   # A declared type keeps the case it was written in.
   case typeName.toUpperAscii
-  of "INTEGER", "INT": result = ckInteger
-  of "TEXT", "STRING": result = ckText
-  of "REAL", "FLOAT", "DOUBLE": result = ckReal
-  of "BLOB": result = ckBlob
-  else: result = ckNull
-
-func inferExprKind(colName: string): ColumnKind =
-  let n = colName.toLowerAscii
-  if n.startsWith("count(") or n.startsWith("exists(") or n.startsWith("random(") or
-     n.startsWith("row_number(") or n.startsWith("rank(") or
-     n.startsWith("dense_rank(") or n.startsWith("ntile(") or
-     n.startsWith("length(") or
-     n.startsWith("instr(") or n.startsWith("unicode(") or
-     n.startsWith("changes(") or n.startsWith("total_changes(") or
-     n.startsWith("last_insert_rowid("):
-    result = ckInteger
-  elif n.startsWith("percent_rank(") or n.startsWith("cume_dist(") or
-      n.startsWith("avg(") or n.startsWith("total(") or
-      n.startsWith("round(") or n.startsWith("julianday("):
-    result = ckReal
-  elif n.startsWith("typeof(") or n.startsWith("quote(") or
-      n.startsWith("upper(") or n.startsWith("lower(") or
-      n.startsWith("trim(") or n.startsWith("ltrim(") or
-      n.startsWith("rtrim(") or n.startsWith("substr(") or
-      n.startsWith("replace(") or n.startsWith("hex(") or
-      n.startsWith("strftime(") or n.startsWith("date(") or
-      n.startsWith("datetime(") or n.startsWith("time(") or
-      n.startsWith("soundex(") or n.startsWith("printf(") or
-      n.startsWith("format(") or n.startsWith("sqlite_version(") or
-      n.startsWith("sqlite_source_id(") or n.startsWith("char("):
-    result = ckText
-  elif n.startsWith("zeroblob(") or n.startsWith("randomblob("):
-    result = ckBlob
-  elif n == "current_date" or n == "current_time" or n == "current_timestamp":
-    result = ckText
-  else:
-    result = isLiteralKind(colName)
+  of "INTEGER", "INT": result = some(ckInteger)
+  of "TEXT", "STRING": result = some(ckText)
+  of "REAL", "FLOAT", "DOUBLE": result = some(ckReal)
+  of "BLOB": result = some(ckBlob)
+  else: result = none[ColumnKind]()
 
 type
   Nullability = enum
@@ -130,10 +79,9 @@ func parseAlias(colName: string): ColumnAlias =
 proc inferNullable(db: sqlite3.DbConn; stmt: sqlite3.Stmt; col: int): bool =
   let tableName = sqlite3_column_table_name(stmt, col.cint)
   let originName = sqlite3_column_origin_name(stmt, col.cint)
-  if tableName == nil:
-    result = not isKnownNotNull(fromCString(sqlite3_column_name(stmt, col.cint)))
-  elif originName == nil:
-    result = not isKnownNotNull(fromCString(sqlite3_column_name(stmt, col.cint)))
+  if tableName == nil or originName == nil:
+    # An expression: only a literal is certain to be non-null.
+    result = isLiteralKind(fromCString(sqlite3_column_name(stmt, col.cint))).isNone
   else:
     var
       notNull: cint = 0
@@ -180,24 +128,28 @@ proc validateSql*(sql: string): SqlMeta =
           let alias = parseAlias(colName)
           let displayName =
             if isValidIdent(alias.name): alias.name else: "col_" & $i
-          var kind = ckNull
-          if alias.typeName.len > 0:
-            kind = toColumnKind(alias.typeName)
-            if kind == ckNull and error.len == 0:
-              error = "unknown type in column alias \"" & colName &
-                "\" (use INTEGER, REAL, TEXT or BLOB)"
-          else:
-            let decltype = sqlite3_column_decltype(stmt, i.cint)
-            let typeStr = if decltype != nil: fromCString(decltype) else: ""
-            kind = toColumnKind(typeStr)
-            if kind == ckNull:
-              kind = inferExprKind(colName)
-          let nullable =
-            case alias.nullability
-            of nuNullable: true
-            of nuNotNull: false
-            of nuInferred: inferNullable(db, stmt, i)
-          columns.add ColumnMeta(name: displayName, kind: kind, nullable: nullable)
+          let decltype = sqlite3_column_decltype(stmt, i.cint)
+          let kind =
+            if alias.typeName.len > 0: toColumnKind(alias.typeName)
+            elif decltype != nil: toColumnKind(fromCString(decltype))
+            else: isLiteralKind(colName)
+          case kind
+          of Some(k):
+            let nullable =
+              case alias.nullability
+              of nuNullable: true
+              of nuNotNull: false
+              of nuInferred: inferNullable(db, stmt, i)
+            columns.add ColumnMeta(name: displayName, kind: k, nullable: nullable)
+          of None:
+            if error.len == 0:
+              error =
+                if alias.typeName.len > 0:
+                  "unknown type in column alias \"" & colName &
+                    "\" (use INTEGER, REAL, TEXT or BLOB)"
+                else:
+                  "column \"" & alias.name & "\" has no declared type; give it one" &
+                    " in the alias, as \"" & alias.name & ": INTEGER\" (or REAL, TEXT, BLOB)"
         discard sqlite3_finalize(stmt)
         discard sqlite3_close_v2(db)
         if error.len > 0:

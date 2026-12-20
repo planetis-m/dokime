@@ -9,7 +9,7 @@ const
 
 type
   ColumnKind* = enum
-    ckInteger, ckText, ckReal, ckBlob, ckNull
+    ckInteger, ckText, ckReal, ckBlob
 
   ColumnMeta* = object
     name*: string
