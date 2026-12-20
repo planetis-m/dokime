@@ -228,16 +228,16 @@ if profile.nickname.isSome:
 ```
 
 When dokime can trace a selected column back to a table column, it uses the
-schema nullability. Expressions are nullable unless their alias says `!`;
-literals are not.
+schema nullability. Expressions, literals included, are nullable unless their
+alias says `!`.
 
 ## Column Annotations
 
 What the schema cannot tell, a quoted column alias states: `?` makes a column
 `Opt[T]`, `!` makes it plain, and `: TYPE` (`INTEGER`, `REAL`, `TEXT` or
 `BLOB`) gives an expression its type. An expression needs that type: a column
-with no declared type, such as `COUNT(*) AS n`, fails to compile. Only a
-literal, such as `SELECT 1` or `'x'`, needs no alias.
+with no declared type, such as `COUNT(*) AS n`, fails to compile. A literal is
+an expression too: `SELECT 1` needs an alias such as `AS "one!: INTEGER"`.
 
 ```nim
 for hit in rows(db, """

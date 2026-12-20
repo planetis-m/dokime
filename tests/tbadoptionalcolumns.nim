@@ -5,6 +5,6 @@ import ".." / "src" / dokime
 
 proc main() =
   let db = connect("tests/validate.db")
-  discard query(db, "SELECT 1 [, ? AS \"x: TEXT\"] FROM users", "val")
+  discard query(db, "SELECT id [, ? AS \"x: TEXT\"] FROM users", "val")
 
 main()

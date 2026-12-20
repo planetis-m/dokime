@@ -1,5 +1,5 @@
 ## Expression columns: an alias gives an expression its type, and `!` makes it
-## plain; an unaliased literal is typed and non-null without one.
+## plain; a literal is an expression too.
 
 import std/[assertions, opt, syncio]
 import ".." / "src" / dokime
@@ -29,7 +29,7 @@ proc main() {.raises.} =
   let z: seq[byte] = zeros.z
   assert z == @[0'u8, 0]
 
-  let literals = query(db, "SELECT 1, 'x'")
+  let literals = query(db, "SELECT 1 AS \"one!: INTEGER\", 'x' AS \"x!: TEXT\"")
   let one: int64 = literals[0]
   let x: string = literals[1]
   assert one == 1 and x == "x"

@@ -24,7 +24,6 @@ const Positive = [
   "tnullableparams.nim",
   "trows.nim",
   "tnormalize.nim",
-  "tnotnull.nim",
   "texprtypes.nim",
   "tblob.nim",
   "talias.nim",

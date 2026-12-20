@@ -11,34 +11,6 @@ import plugins
 import cacheio, dynamicquery
 import ".." / sqlite3
 
-func isLiteralKind(s: string): Opt[ColumnKind] =
-  result = none[ColumnKind]()
-  let t = s.strip
-  if t.len == 0:
-    discard
-  elif t.startsWith("'") and t.endsWith("'"):
-    result = some(ckText)
-  else:
-    var i = 0
-    if t[i] == '-':
-      inc i
-    var dotSeen = false
-    var hasDigit = false
-    while i < t.len:
-      case t[i]
-      of '0'..'9':
-        hasDigit = true
-        inc i
-      of '.':
-        if dotSeen:
-          return none[ColumnKind]()
-        dotSeen = true
-        inc i
-      else:
-        return none[ColumnKind]()
-    if hasDigit:
-      result = some(ckInteger)
-
 func toColumnKind(typeName: string): Opt[ColumnKind] =
   # A declared type keeps the case it was written in.
   case typeName.toUpperAscii
@@ -80,8 +52,8 @@ proc inferNullable(db: sqlite3.DbConn; stmt: sqlite3.Stmt; col: int): bool =
   let tableName = sqlite3_column_table_name(stmt, col.cint)
   let originName = sqlite3_column_origin_name(stmt, col.cint)
   if tableName == nil or originName == nil:
-    # An expression: only a literal is certain to be non-null.
-    result = isLiteralKind(fromCString(sqlite3_column_name(stmt, col.cint))).isNone
+    # An expression: nullable unless its alias says `!`.
+    result = true
   else:
     var
       notNull: cint = 0
@@ -132,7 +104,7 @@ proc validateSql*(sql: string): Result[SqlMeta, string] =
           let kind =
             if alias.typeName.len > 0: toColumnKind(alias.typeName)
             elif decltype != nil: toColumnKind(fromCString(decltype))
-            else: isLiteralKind(colName)
+            else: none[ColumnKind]()
           case kind
           of Some(k):
             let nullable =
@@ -148,8 +120,8 @@ proc validateSql*(sql: string): Result[SqlMeta, string] =
                   "unknown type in column alias \"" & colName &
                     "\" (use INTEGER, REAL, TEXT or BLOB)"
                 else:
-                  "column \"" & alias.name & "\" has no declared type; give it one" &
-                    " in the alias, as \"" & alias.name & ": INTEGER\" (or REAL, TEXT, BLOB)"
+                  "column \"" & alias.name & "\" has no declared type; give it a typed" &
+                    " alias such as AS \"" & displayName & ": INTEGER\" (or REAL, TEXT, BLOB)"
         discard sqlite3_finalize(stmt)
         discard sqlite3_close_v2(db)
         if error.len > 0:

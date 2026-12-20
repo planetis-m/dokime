@@ -45,10 +45,6 @@ proc main() {.raises.} =
   let tag = query(db, "SELECT tag AS \"tag!\" FROM items WHERE tag IS NOT NULL")
   let t: string = tag.tag
   assert t == "gadget"
-
-  # An unaliased literal with a colon is not an annotation.
-  let clock = query(db, "SELECT '10:30'")
-  assert clock[0] == "10:30"
   close(db)
   echo "All alias tests passed."
 
