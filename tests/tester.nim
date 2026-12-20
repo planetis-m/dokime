@@ -23,7 +23,6 @@ const Positive = [
   "tnullable.nim",
   "tnullableparams.nim",
   "trows.nim",
-  "tstressownership.nim",
   "tnormalize.nim",
   "tnotnull.nim",
   "texprtypes.nim",
@@ -35,7 +34,6 @@ const Positive = [
 const Negative = [
   "tbadquery.nim",
   "tbadtable.nim",
-  "ttransactioncopy.nim",
   "ttypemismatch.nim",
   "tbadparam.nim",
   "tbadparamextra.nim",

@@ -129,26 +129,23 @@ columns.
 
 ## Transactions
 
-Use `begin()` to create a transaction handle. The same compile-time
-validated `query()`, `queryOpt()`, `rows()`, and `exec()` templates accept either
-a database connection or an active transaction:
+`transaction(db):` runs its body in a transaction. The body uses the same
+compile-time validated `query()`, `queryOpt()`, `rows()`, and `exec()` on
+`db` itself:
 
 ```nim
-var tx = begin(db)
-discard exec(tx, "INSERT INTO counters VALUES (?, ?)", "jobs", 1'i64)
-let row = query(tx, "SELECT value FROM counters WHERE name = ?", "jobs")
-echo row.value
-commit(tx)
+transaction(db):
+  discard exec(db, "INSERT INTO counters VALUES (?, ?)", "jobs", 1'i64)
+  let row = query(db, "SELECT value FROM counters WHERE name = ?", "jobs")
+  echo row.value
 ```
 
-Call `rollback(tx)` to abort explicitly. If a transaction handle goes out of
-scope while still active, its destructor rolls the transaction back. While a
-transaction is active, use the transaction handle for queries; direct use of
-the database handle raises `BadOperation`.
+The transaction commits when the body finishes. It rolls back when the body
+raises, and also when it leaves early through `return` or `break`.
 
-Savepoints are available with `savepoint(tx, name)`,
-`rollback(tx, name)`, and `release(tx, name)`. Savepoint names are
-validated as simple SQL identifiers before dokime builds the statement.
+A savepoint is a statement like any other:
+`exec(db, "SAVEPOINT name")`, `exec(db, "ROLLBACK TO name")` and
+`exec(db, "RELEASE name")`.
 
 ## Row Cardinality
 
@@ -284,12 +281,7 @@ the latest one, such as `UNIQUE constraint failed: users.email`.
 | `rows(db, sql, params...)`                | Streaming row iterator               |
 | `exec(db, sql, params...)`                | No-column SQL as `ExecResult`        |
 | `[SQL with ?]` + `Opt[T]` param           | Optional SQL clause                  |
-| `begin(db)` → `Transaction`               | Start a SQLite transaction           |
-| `commit(tx)`                              | Commit an active transaction         |
-| `rollback(tx)`                            | Roll back an active transaction      |
-| `savepoint(tx, name)`                     | Create a transaction savepoint       |
-| `rollback(tx, name)`                      | Roll back to a savepoint             |
-| `release(tx, name)`                       | Release a savepoint                  |
+| `transaction(db): body`                   | Run `body` in a SQLite transaction   |
 | `connect(path)` → `Database`              | Open or create a SQLite database     |
 | `execScript(db, sql)`                     | Run an unvalidated schema script     |
 | `errorMessage(db)` → `string`             | SQLite's text for the latest failure |

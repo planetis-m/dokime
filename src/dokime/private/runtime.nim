@@ -1,7 +1,6 @@
-import std/[opt, strutils]
+import std/opt
 
 import ".." / sqlite3
-import cacheio
 
 type
   RowSet*[T: tuple] = object
@@ -13,10 +12,6 @@ type
 
   DatabaseObj = object
     conn: sqlite3.DbConn
-    txActive: bool
-
-  Transaction* = object
-    db: nil Database
 
   Database* = ref DatabaseObj
 
@@ -32,19 +27,6 @@ proc `=destroy`(db: DatabaseObj) =
 
 proc `=wasMoved`(db: var DatabaseObj) =
   db.conn = nil
-  db.txActive = false
-
-proc `=destroy`(tx: Transaction) =
-  let db = tx.db
-  if db != nil and db.conn != nil:
-    discard sqlite3_exec(db.conn, cstring("ROLLBACK"), nil, nil, nil)
-    db.txActive = false
-
-proc `=wasMoved`(tx: var Transaction) =
-  tx.db = nil
-
-proc `=copy`(dest: var Transaction; src: Transaction) {.error.}
-proc `=dup`(tx: Transaction): Transaction {.error.}
 
 proc toErrorCode(rc: cint): ErrorCode =
   case rc
@@ -96,38 +78,7 @@ proc execSql(db: sqlite3.DbConn; sql: cstring) {.raises.} =
 proc requireOpenDatabase(db: Database): sqlite3.DbConn {.raises.} =
   if db == nil or db.conn == nil:
     raise BadOperation
-  if db.txActive:
-    raise BadOperation
   result = db.conn
-
-proc requireActiveTransaction(tx: Transaction): sqlite3.DbConn {.raises.} =
-  let db = tx.db
-  if db == nil or db.conn == nil:
-    raise BadOperation
-  result = db.conn
-
-proc validSavepointName(name: string): bool =
-  if name.len == 0 or name.len > 63:
-    return false
-  result = isValidIdent(name)
-
-proc savepointSql(name: string; keyword: string): string {.raises.} =
-  if not validSavepointName(name):
-    raise ValueError
-  result = keyword & " " & name
-
-proc isActive*(tx: Transaction): bool =
-  let db = tx.db
-  result = db != nil and db.conn != nil
-
-proc databaseHandle(db: sqlite3.DbConn): sqlite3.DbConn =
-  result = db
-
-proc databaseHandle(db: Database): sqlite3.DbConn {.raises.} =
-  result = requireOpenDatabase(db)
-
-proc databaseHandle(tx: Transaction): sqlite3.DbConn {.raises.} =
-  result = requireActiveTransaction(tx)
 
 proc connect*(path: sink string): Database {.raises.} =
   var db: sqlite3.DbConn = nil
@@ -137,7 +88,7 @@ proc connect*(path: sink string): Database {.raises.} =
     if db != nil:
       discard sqlite3_close_v2(db)
     checkSqlite(rc)
-  result = Database(conn: db, txActive: false)
+  result = Database(conn: db)
 
 proc close(db: sqlite3.DbConn) {.raises.} =
   checkSqlite(sqlite3_close_v2(db))
@@ -163,39 +114,23 @@ proc errorMessage*(db: Database): string =
     if msg != nil:
       result = fromCString(msg)
 
-proc begin*(db: Database): Transaction {.raises.} =
-  let conn = requireOpenDatabase(db)
-  execSql(conn, cstring("BEGIN"))
-  db.txActive = true
-  result = Transaction(db: db)
+proc rollbackQuietly(db: Database) =
+  if db.conn != nil:
+    discard sqlite3_exec(db.conn, cstring("ROLLBACK"), nil, nil, nil)
 
-proc commit*(tx: var Transaction) {.raises.} =
-  let db = tx.db
-  if db == nil or db.conn == nil:
-    raise BadOperation
-  execSql(db.conn, cstring("COMMIT"))
-  db.txActive = false
-  tx.db = nil
-
-proc rollback*(tx: var Transaction) {.raises.} =
-  let db = tx.db
-  if db == nil or db.conn == nil:
-    raise BadOperation
-  execSql(db.conn, cstring("ROLLBACK"))
-  db.txActive = false
-  tx.db = nil
-
-proc savepoint*(tx: Transaction; name: string) {.raises.} =
-  var sql = savepointSql(name, "SAVEPOINT")
-  execSql(requireActiveTransaction(tx), toCString(sql))
-
-proc release*(tx: Transaction; name: string) {.raises.} =
-  var sql = savepointSql(name, "RELEASE SAVEPOINT")
-  execSql(requireActiveTransaction(tx), toCString(sql))
-
-proc rollback*(tx: Transaction; name: string) {.raises.} =
-  var sql = savepointSql(name, "ROLLBACK TO SAVEPOINT")
-  execSql(requireActiveTransaction(tx), toCString(sql))
+template transaction*(db: Database; body: untyped) =
+  ## Runs `body` in a SQLite transaction: commits when `body` finishes,
+  ## rolls back when it raises or leaves early through `return` or `break`.
+  ## Queries inside use `db` itself; a savepoint is
+  ## `exec(db, "SAVEPOINT name")`.
+  execScript(db, "BEGIN")
+  var committed = false
+  try:
+    body
+    execScript(db, "COMMIT")
+    committed = true
+  finally:
+    if not committed: rollbackQuietly(db)
 
 proc prepareStmtBytes(db: sqlite3.DbConn; sql: cstring;
     sqlLen: int): sqlite3.Stmt {.raises.} =
@@ -204,12 +139,9 @@ proc prepareStmtBytes(db: sqlite3.DbConn; sql: cstring;
   checkSqlite(rc)
   result = stmt
 
-proc prepareSql(db: sqlite3.DbConn; sql: string): sqlite3.Stmt {.raises.} =
+proc prepareStmt*(db: Database; sql: string): sqlite3.Stmt {.raises.} =
   var text = sql
-  result = prepareStmtBytes(db, toCString(text), sql.len)
-
-template prepareStmt*(target: untyped; sql: string): untyped =
-  prepareSql(databaseHandle(target), sql)
+  result = prepareStmtBytes(requireOpenDatabase(db), toCString(text), sql.len)
 
 proc checkFinalizeCode*(rc: cint) {.raises.} =
   if rc != SQLITE_OK:
@@ -356,5 +288,5 @@ proc execStmtForDb(db: sqlite3.DbConn; stmt: sqlite3.Stmt): ExecResult {.raises.
     changes: resultChanges,
     lastRowid: resultLastInsertRowid)
 
-template execStmt*(target: untyped; stmt: sqlite3.Stmt): untyped =
-  execStmtForDb(databaseHandle(target), stmt)
+proc execStmt*(db: Database; stmt: sqlite3.Stmt): ExecResult {.raises.} =
+  result = execStmtForDb(requireOpenDatabase(db), stmt)

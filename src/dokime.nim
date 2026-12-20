@@ -11,7 +11,7 @@
 import dokime/private/runtime
 
 export Database, connect, close, execScript, errorMessage, ExecResult, RowSet, items,
-  Transaction, begin, commit, rollback, isActive, savepoint, release
+  transaction
 
 template query*(): untyped {.varargs, plugin: "dokime/private/queryplugin".}
   ## Compile-time validated SQL query that returns exactly one row.
@@ -52,7 +52,7 @@ template rows*(): untyped {.varargs, plugin: "dokime/private/queryplugin".}
 template exec*(): untyped {.varargs, plugin: "dokime/private/queryplugin".}
   ## Compile-time validated SQL command with no result columns.
   ##
-  ## Use for INSERT, UPDATE, DELETE, DDL, BEGIN, COMMIT, and ROLLBACK.
+  ## Use for INSERT, UPDATE, DELETE, DDL and savepoints.
   ## `Opt[T]` parameters bind `none` as SQL `NULL`.
   ## Returns an `ExecResult` with `.changes` (rows affected) and
   ## `.lastRowid` fields.
