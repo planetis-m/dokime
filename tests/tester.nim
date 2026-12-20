@@ -24,6 +24,7 @@ const Positive = [
   "tquerycardinality.nim",
   "tnullable.nim",
   "tnullableparams.nim",
+  "tenumparams.nim",
   "trows.nim",
   "tnormalize.nim",
   "texprtypes.nim",

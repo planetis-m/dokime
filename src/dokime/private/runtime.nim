@@ -178,6 +178,9 @@ proc bindParam*(stmt: sqlite3.Stmt; idx: int; value: float64) {.raises.} =
 proc bindParam*(stmt: sqlite3.Stmt; idx: int; value: seq[byte]) {.raises.} =
   bindBlob(stmt, idx, value)
 
+proc bindParam*[E: enum](stmt: sqlite3.Stmt; idx: int; value: E) {.raises.} =
+  bindText(stmt, idx, $value)
+
 proc bindParam*[T](stmt: sqlite3.Stmt; idx: int; value: Opt[T]) {.raises, untyped.} =
   if value.isSome:
     bindParam(stmt, idx, value.unsafeGet)

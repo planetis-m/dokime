@@ -259,6 +259,20 @@ the table's nullability, not the join's.
 `BLOB` columns decode to `seq[byte]`, and a `seq[byte]` parameter binds as a
 BLOB.
 
+## Enum Parameters
+
+An enum parameter binds as its text, `$e`, and `Opt` of an enum binds that
+or `NULL`:
+
+```nim
+type Status = enum
+  stOpen = "OPEN"
+  stClosed = "CLOSED"
+
+discard exec(db, "UPDATE tickets SET status = ?, previous = ? WHERE id = ?",
+  stClosed, some(stOpen), id)
+```
+
 ## Schema Scripts
 
 `execScript(db, sql)` runs a script of several statements, such as the schema
