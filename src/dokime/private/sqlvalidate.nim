@@ -1,15 +1,79 @@
-## SQL validation against a live SQLite database.
+## SQL validation against a live SQLite database, or the offline cache.
 ##
 ## Prepares a SQL statement with the development database pointed to by
 ## `DOKIME_DATABASE_PATH`, reads back column metadata (name, declared type and
-## nullability) and mirrors the result to the offline cache so subsequent
-## builds can validate without a database connection.
+## nullability) and mirrors the result to the offline cache, one JSON file per
+## SQL text, so later builds can validate without a database connection.
 
-import std / [envvars, opt, result, strutils]
+import std / [dirs, envvars, hashes, json, jsonfmt, opt, os, result, strutils, syncio]
 
 import plugins
-import cacheio, dynamicquery
+import dynamicquery
 import ".." / sqlite3
+
+const DefaultCacheRoot = ".dokime"
+
+type
+  ColumnKind* = enum
+    ckInteger, ckText, ckReal, ckBlob
+
+  ColumnMeta* = object
+    name*: string
+    kind*: ColumnKind
+    nullable*: bool
+
+  SqlMeta* = object
+    columns*: seq[ColumnMeta]
+    params*: int
+
+  CacheEntry = object
+    sql: string
+    params: int
+    columns: seq[ColumnMeta]
+
+proc cacheQueriesDir(): string =
+  result = DefaultCacheRoot / "queries"
+
+func isValidIdent(name: string): bool =
+  if name.len == 0 or name[0] notin IdentStartChars:
+    return false
+  for ch in name:
+    if ch notin IdentChars:
+      return false
+  result = true
+
+proc cacheFileName(sql: string): string =
+  result = $hash(sql) & ".json"
+
+proc cacheFilePath(sql: string): string =
+  result = cacheQueriesDir() / cacheFileName(sql)
+
+proc writeCache(sql: string; columns: seq[ColumnMeta]; params: int) =
+  try:
+    let dir = cacheQueriesDir()
+    dirs.createDir(dirs.path(dir))
+    writeFile(cacheFilePath(sql), $(%CacheEntry(sql: sql, params: params, columns: columns)))
+  except:
+    discard
+
+proc readCache(sql: string): Result[SqlMeta, string] =
+  let path = cacheFilePath(sql)
+  if not fileExists(path):
+    result = err(
+      "offline cache entry not found for this SQL; build once with DOKIME_DATABASE_PATH set")
+  else:
+    try:
+      var tree = parseJson(readFile(path), path)
+      if tree.hasError:
+        result = err("cannot read offline cache entry: " & tree.errorMsg)
+      else:
+        let entry = fromJson(tree, CacheEntry)
+        if entry.sql != sql:
+          result = err("cache SQL does not match query text")
+        else:
+          result = ok(SqlMeta(columns: entry.columns, params: entry.params))
+    except ErrorCode as e:
+      result = err("cannot read offline cache entry: " & $e)
 
 func isLiteralKind(s: string): Opt[ColumnKind] =
   result = none[ColumnKind]()

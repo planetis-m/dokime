@@ -8,7 +8,7 @@
 import std / [opt, result]
 
 import plugins
-import cacheio, dynamicquery, runtime, sqlvalidate
+import dynamicquery, runtime, sqlvalidate
 import ".." / sqlite3
 
 type
